@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { v2 as cloudinary } from "cloudinary"
+import { getSessionUser } from "@/lib/auth"
 
 cloudinary.config({ secure: true })
 
@@ -8,6 +9,9 @@ cloudinary.config({ secure: true })
  */
 export async function POST(req: NextRequest) {
   try {
+    const user = await getSessionUser()
+    if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
+
     const { folder, transformation, resourceType = "image", eager, keepOriginal } = await req.json()
 
     const timestamp = Math.round(Date.now() / 1000)

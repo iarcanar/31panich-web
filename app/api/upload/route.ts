@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { v2 as cloudinary } from "cloudinary"
+import { getSessionUser } from "@/lib/auth"
 
 export const maxDuration = 30
 
@@ -10,6 +11,9 @@ cloudinary.config({ secure: true })
 
 export async function POST(req: NextRequest) {
   try {
+    const user = await getSessionUser()
+    if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
+
     const formData = await req.formData()
     const file = formData.get("file") as File | null
     const folder = (formData.get("folder") as string) || "products"
