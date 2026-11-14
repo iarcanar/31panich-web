@@ -7,8 +7,9 @@ export type TaskStatus = "requested" | "in_progress" | "done"
 export type TaskType = "points_reward" | "bundle_promo" | "general"
 export type TaskPriority = "normal" | "urgent"
 
-/** ไฟล์แนบ — เก็บ Cloudinary secure_url ของ "ต้นฉบับ" (ไม่ย่อ ไม่แปลง format)
- *  เพราะทีมทำสื่อต้องเอาไปรีทัชต่อ ตอนแสดงผลค่อยแทรก transform ผ่าน cldThumb() */
+/** ไฟล์แนบ — เก็บ Cloudinary secure_url ของ "ต้นฉบับ" (Cloudinary ไม่แปลงอะไร · ฝั่ง client ย่อเฉพาะรูป
+ *  ด้านยาว > 3000px หรือ > 10MB — ดู imageResize.ts) เพราะทีมทำสื่อต้องเอาไปรีทัชต่อ
+ *  ตอนแสดงผลค่อยแทรก transform ผ่าน cldThumb() */
 export interface TaskAttachment {
   url: string
   name: string

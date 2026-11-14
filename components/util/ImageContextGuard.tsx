@@ -11,6 +11,8 @@ import { useEffect } from "react"
 export default function ImageContextGuard() {
   useEffect(() => {
     const onContextMenu = (e: MouseEvent) => {
+      // admin = staff/media team who need "Save image as" on task attachments
+      if (window.location.pathname.startsWith("/admin")) return
       const target = e.target as HTMLElement | null
       if (target && target.tagName === "IMG") {
         e.preventDefault()

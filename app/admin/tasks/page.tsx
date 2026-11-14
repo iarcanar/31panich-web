@@ -103,7 +103,7 @@ export default function AdminTasksPage() {
   const filtered = filter === "all" ? tasks : tasks.filter((t) => t.status === filter)
 
   return (
-    <div className="max-w-3xl mx-auto px-3 md:px-4 py-4 md:py-8">
+    <div className="max-w-5xl mx-auto px-3 md:px-4 py-4 md:py-8">
       {isDev && <DevWarningBanner />}
 
       <div className="flex items-start justify-between gap-3 mb-4">

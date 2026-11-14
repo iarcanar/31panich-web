@@ -64,7 +64,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="th" className={`${notoSansThai.variable} ${notoSans.variable} ${promptDisplay.variable}`}>
+    // suppressHydrationWarning: browser extensions inject attributes on <html>
+    // (e.g. xk-pk-bridge) before React hydrates — only silences this element's attrs
+    <html
+      lang="th"
+      className={`${notoSansThai.variable} ${notoSans.variable} ${promptDisplay.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <link rel="preconnect" href="https://res.cloudinary.com" />
         <link rel="preconnect" href="https://i.imgur.com" />

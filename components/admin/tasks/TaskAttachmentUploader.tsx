@@ -2,9 +2,10 @@
 
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react"
 import type { TaskAttachment } from "@/types/task"
-import { MAX_ATTACHMENTS_PER_ITEM, MAX_ATTACHMENT_MB } from "@/types/task"
+import { MAX_ATTACHMENTS_PER_ITEM } from "@/types/task"
 import { cldThumb } from "./status"
 import { attachmentFilename, downloadOne } from "./download"
+import { MAX_EDGE, prepareImageForUpload } from "./imageResize"
 
 /** Lets a nested uploader report its busy state up to TaskEditor so the save
  *  button can disable while any image (in any item) is mid-upload — without
@@ -64,7 +65,11 @@ export function TaskAttachmentUploader({
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [step, setStep] = useState({ done: 0, total: 0 })
+  /** true ระหว่างตรวจ/ย่อรูปในเครื่อง (ยังไม่เริ่มส่ง) — แถบ % ยังไม่ขยับ จึงต้องบอกเป็นคำ */
+  const [preparing, setPreparing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** บอกผู้ใช้ว่าระบบย่อรูปให้กี่รูป — ไม่ใช่ error จึงแยกกล่อง */
+  const [notice, setNotice] = useState<string | null>(null)
 
   // Report busy state up to TaskEditor (see UploadStatusContext doc above)
   const reportUploading = useContext(UploadStatusContext)
@@ -88,6 +93,7 @@ export function TaskAttachmentUploader({
     }
 
     setError(null)
+    setNotice(null)
 
     if (queue.length === 0) {
       if (errors.size > 0) setError(Array.from(errors).join(" · "))
@@ -96,16 +102,22 @@ export function TaskAttachmentUploader({
     }
 
     const uploaded: TaskAttachment[] = []
+    let resizedCount = 0
     setUploading(true)
     setStep({ done: 0, total: queue.length })
     try {
       for (const file of queue) {
         setProgress(0)
-        if (file.size > MAX_ATTACHMENT_MB * 1024 * 1024) {
-          errors.add("รูปใหญ่เกิน 10MB — ย่อรูปหรือถ่ายใหม่ก่อน")
+        // ย่อรูปใหญ่ให้อัตโนมัติก่อนส่ง (ดู imageResize.ts) — รูปที่ไม่เกินเกณฑ์ได้ไฟล์เดิมกลับมา
+        setPreparing(true)
+        const prepared = await prepareImageForUpload(file)
+        setPreparing(false)
+        if (!prepared.ok) {
+          errors.add(prepared.error)
           setStep((s) => ({ ...s, done: s.done + 1 }))
           continue
         }
+        const sendFile = prepared.file
         try {
           // keepOriginal: true → sign route must NOT force format=webp (no format in
           // the signed params), so we only append `format` when the sign response
@@ -119,7 +131,7 @@ export function TaskAttachmentUploader({
           if (!sign.signature) throw new Error(sign.error || "sign failed")
 
           const fd = new FormData()
-          fd.append("file", file)
+          fd.append("file", sendFile)
           fd.append("api_key", sign.apiKey)
           fd.append("timestamp", String(sign.timestamp))
           fd.append("signature", sign.signature)
@@ -135,12 +147,13 @@ export function TaskAttachmentUploader({
 
           uploaded.push({
             url: result.secure_url,
-            name: file.name,
+            name: sendFile.name,
             width: result.width,
             height: result.height,
             bytes: result.bytes,
             format: result.format,
           })
+          if (prepared.resized) resizedCount++
         } catch {
           errors.add("อัปโหลดรูปไม่สำเร็จ ลองอีกครั้ง")
         }
@@ -148,8 +161,12 @@ export function TaskAttachmentUploader({
       }
       if (uploaded.length > 0) onChange([...value, ...uploaded])
       if (errors.size > 0) setError(Array.from(errors).join(" · "))
+      if (resizedCount > 0) {
+        setNotice(`ย่อรูปใหญ่อัตโนมัติ ${resizedCount} รูป (ด้านยาวไม่เกิน ${MAX_EDGE}px)`)
+      }
     } finally {
       setUploading(false)
+      setPreparing(false)
       setProgress(0)
       setStep({ done: 0, total: 0 })
       if (inputRef.current) inputRef.current.value = ""
@@ -167,6 +184,12 @@ export function TaskAttachmentUploader({
       {error && (
         <div className="bg-red-500/10 border border-red-500/30 text-red-300 text-[15px] px-3 py-2 rounded-lg">
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="bg-white/5 border border-white/10 text-[#cbd5e1] text-[15px] px-3 py-2 rounded-lg th-text">
+          {notice}
         </div>
       )}
 
@@ -188,9 +211,9 @@ export function TaskAttachmentUploader({
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[15px] text-amber-300 font-medium whitespace-nowrap">
-              กำลังอัปโหลด {Math.min(step.done + 1, step.total)}/{step.total}...
+              {preparing ? "กำลังเตรียมรูป" : "กำลังอัปโหลด"} {Math.min(step.done + 1, step.total)}/{step.total}...
             </span>
-            <span className="text-[14px] text-amber-300 font-mono">{progress}%</span>
+            {!preparing && <span className="text-[14px] text-amber-300 font-mono">{progress}%</span>}
           </div>
           <div className="h-1.5 bg-[#1a1a28] rounded-full overflow-hidden">
             <div
@@ -231,7 +254,9 @@ export function TaskAttachmentUploader({
           />
         </label>
       )}
-      <p className="text-[13px] text-[#64748b]">เก็บรูปคมชัดเต็มขนาด ไม่ย่อไฟล์</p>
+      <p className="text-[13px] text-[#64748b] th-text">
+        รูปด้านยาวไม่เกิน {MAX_EDGE}px เก็บตามต้นฉบับ · ใหญ่กว่านั้นระบบย่อให้อัตโนมัติ
+      </p>
     </div>
   )
 }
