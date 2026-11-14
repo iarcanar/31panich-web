@@ -89,11 +89,11 @@ export const TYPE_META: Record<
 > = {
   points_reward: {
     label: "โปรแลกแต้ม",
-    hint: "การ์ดละ 1 ของรางวัล — ใส่สินค้า จำนวนแต้ม และรูป จบในการ์ดเดียว",
-    cardWord: "ของรางวัล",
+    hint: "การ์ดละ 1 สินค้าจัดโปร — ใส่สินค้า จำนวนแต้ม และรูป จบในการ์ดเดียว",
+    cardWord: "สินค้าจัดโปร",
     searchPlaceholder: "พิมพ์ชื่อสินค้า หรือรหัสสินค้า",
     notePlaceholder: "ใช้กี่แต้ม? เช่น 150 แต้ม",
-    titlePlaceholder: "ชื่อของรางวัล",
+    titlePlaceholder: "ชื่อสินค้าจัดโปร",
   },
   bundle_promo: {
     label: "ขายคู่",
