@@ -42,6 +42,13 @@ export const CATALOGS = [
     url: "/catalog/atm-spray-2026.pdf",
     image: "/catalog/atm-spray.webp",
   },
+  {
+    id: "galant",
+    brand: "Galant",
+    description: "แคตตาล็อกสีน้ำอะครีลิคกาแลนท์ รวมเฉดสีและสีรองพื้น สำหรับงานทาภายในและภายนอก",
+    url: "/catalog/galant-2026.pdf",
+    image: "/catalog/galant.webp",
+  },
 ] as const
 
 export type CatalogId = (typeof CATALOGS)[number]["id"]

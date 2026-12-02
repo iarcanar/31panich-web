@@ -6,7 +6,7 @@ import { breadcrumbSchema } from "@/lib/structured-data"
 
 export const metadata: Metadata = {
   title: "แคตตาล็อก",
-  description: "แคตตาล็อกสินค้า EMTOP Dongcheng(DC) iNGCO Beger ATM Spray เครื่องมือช่าง สีทาบ้าน สีสเปรย์ ร้านสามหนึ่งพานิช ลพบุรี",
+  description: "แคตตาล็อกสินค้า EMTOP Dongcheng(DC) iNGCO Beger ATM Spray Galant กาแลนท์ เครื่องมือช่าง สีทาบ้าน สีสเปรย์ ร้านสามหนึ่งพานิช ลพบุรี",
   openGraph: {
     title: "แคตตาล็อกสินค้า สามหนึ่งพานิช",
     description: "แคตตาล็อกเครื่องมือช่าง สี วัสดุก่อสร้าง EMTOP Dongcheng iNGCO Beger",
