@@ -24,6 +24,9 @@ import { useState } from "react"
 const OFFICIAL_URL = "https://www.xn--b3czb2arbbzn9a6eulf7c.th/" // www.ไทยช่วยไทยพลัส.th
 const STATE_SHARE = 0.6 // รัฐช่วย 60%
 const DAILY_STATE_CAP = 200 // เพดานรัฐช่วยต่อวัน (บาท)
+// โครงการปิดรับสิทธิ์ 30 พ.ย. 69 23:00 น. (ICT) → หลังจากนี้แสดงป้าย "สิ้นสุดแล้ว" แทน
+// (ซ่อนเครื่องคำนวณ/ไทม์ไลน์ แต่เก็บโค้ดไว้เผื่อมีรอบใหม่)
+const SCHEME_ENDED = Date.now() >= Date.parse("2026-11-30T23:00:00+07:00")
 
 // Official timeline (จากเว็บทางการ ไทยช่วยไทยพลัส.th) — ส่วนที่เกี่ยวกับผู้ใช้สิทธิ์
 const TIMELINE = [
@@ -46,6 +49,47 @@ export default function ThaiChuayThaiBanner() {
   const stateHelp = Math.max(0, Math.min(idealState, DAILY_STATE_CAP))
   const youPay = Math.max(0, price - stateHelp)
   const capped = stateHelp < idealState - 0.5 // รัฐช่วยชนเพดาน 200/วัน
+
+  if (SCHEME_ENDED) {
+    return (
+      <section className="relative z-30 -mt-6 md:-mt-8 lg:-mt-10 pb-6 md:pb-9">
+        <div
+          className="relative block w-full overflow-hidden border-t border-blue-200/50 bg-white
+                     bg-gradient-to-br from-white via-[#eef4ff] to-[#f7faff] shadow-2xl shadow-black/40"
+        >
+          <div className="absolute inset-x-0 top-0 h-1.5 flex" aria-hidden>
+            <div className="flex-1 bg-[#A51931]" />
+            <div className="flex-[1.5] bg-white" />
+            <div className="flex-[2] bg-[#2D2A4A]" />
+            <div className="flex-[1.5] bg-white" />
+            <div className="flex-1 bg-[#A51931]" />
+          </div>
+          <div className="relative container mx-auto max-w-6xl flex items-center gap-3 md:gap-5 px-4 md:px-6 py-3.5 md:py-5 pt-4 md:pt-6">
+            <div className="shrink-0 relative h-11 w-[124px] md:h-[66px] md:w-[187px]">
+              <Image
+                src="/ads/thai60-40-logo.webp"
+                alt="โครงการไทยช่วยไทย พลัส 60/40"
+                fill
+                priority
+                className="object-contain object-left"
+                sizes="(max-width: 768px) 124px, 187px"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[#16245c] font-extrabold text-[14px] md:text-lg leading-tight th-text">
+                <span className="whitespace-nowrap">โครงการไทยช่วยไทย พลัส 60/40</span>{" "}
+                <span className="whitespace-nowrap">สิ้นสุดแล้ว</span>
+              </p>
+              <p className="text-blue-900/60 text-[11px] md:text-sm th-text mt-0.5">
+                สิ้นสุดการใช้สิทธิ์เมื่อวันที่ <span className="whitespace-nowrap">30 พฤศจิกายน 2569</span>{" "}
+                <span className="whitespace-nowrap">เวลา 23.00 น.</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className="relative z-30 -mt-6 md:-mt-8 lg:-mt-10 pb-6 md:pb-9">
