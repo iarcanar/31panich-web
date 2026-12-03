@@ -1,6 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type FocusEvent } from "react"
+import {
+  useCallback, useEffect, useRef, useState,
+  type FormEvent, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent,
+} from "react"
 import type { OpeningColor, OpeningState } from "@/lib/branch-32-opening-types"
 import s from "./opening-panel.module.css"
 
@@ -19,6 +22,7 @@ type NoteDetail = { username: string; secret: string }
 type Control = { action: "check"; id: string; done: boolean; day: string }
   | { action: "saveItem"; id: string; label: string }
   | { action: "removeItem"; id: string }
+  | { action: "reorderItems"; ids: string[] }
   | ({ action: "saveNote" } & Note & NoteDetail)
   | { action: "removeNote"; id: string }
 
@@ -40,6 +44,7 @@ async function request<T>(method: "GET" | "PATCH" | "POST", body?: Control | { i
 const iconPaths = {
   plus: "M12 5v14M5 12h14",
   edit: "m5 16-1 4 4-1L20 7l-3-3zM14 7l3 3",
+  grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
   lock: "M6 10h12v10H6zM8 10V7a4 4 0 0 1 8 0v3",
   notice: "M12 8v4m0 4h.01M10.3 4.7l-7 12a2 2 0 0 0 1.7 3h14a2 2 0 0 0 1.7-3l-7-12a2 2 0 0 0-3.4 0z",
   check: "m5 12 4 4L19 6",
@@ -55,6 +60,7 @@ function Icon({ name }: { name: keyof typeof iconPaths }) {
 }
 
 type Mutate = (control: Control) => Promise<boolean>
+type TaskDrag = { id: string; pointerId: number; y: number; frame: number }
 
 function ItemEditor({ item, mutate, close, locked }: { item: Pick<Item, "id" | "label">; mutate: Mutate; close: () => void; locked: boolean }) {
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -144,11 +150,15 @@ export default function OpeningPanel() {
   const [item, setItem] = useState<Pick<Item, "id" | "label"> | null>(null)
   const [note, setNote] = useState<(Note & NoteDetail) | null>(null)
   const [revealed, setRevealed] = useState<{ id: string; loading: boolean; detail?: NoteDetail } | null>(null)
+  const [orderPreview, setOrderPreview] = useState<string[] | null>(null)
+  const [dropHint, setDropHint] = useState<{ id: string; before?: string | null } | null>(null)
   const updating = useRef(false)
   const reloadQueued = useRef(false)
   const noteArea = useRef<HTMLElement>(null)
   const loaded = useRef<AbortController | null>(null)
   const revealing = useRef<AbortController | null>(null)
+  const taskList = useRef<HTMLUListElement>(null)
+  const taskDrag = useRef<TaskDrag | null>(null)
 
   const hideNotes = useCallback(() => {
     revealing.current?.abort()
@@ -197,6 +207,7 @@ export default function OpeningPanel() {
     document.addEventListener("keydown", escape)
     return () => {
       clearInterval(timer)
+      if (taskDrag.current?.frame) cancelAnimationFrame(taskDrag.current.frame)
       loaded.current?.abort()
       revealing.current?.abort()
       window.removeEventListener("focus", refresh)
@@ -228,7 +239,7 @@ export default function OpeningPanel() {
       return true
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : "บันทึกไม่สำเร็จ")
-      if (control.action === "check") reloadQueued.current = true
+      if (control.action === "check" || control.action === "reorderItems") reloadQueued.current = true
       return false
     } finally {
       updating.current = false
@@ -238,6 +249,84 @@ export default function OpeningPanel() {
         void load()
       }
     }
+  }
+
+  async function saveTaskOrder(ids: string[], focusId?: string) {
+    setOrderPreview(ids)
+    await mutate({ action: "reorderItems", ids })
+    setOrderPreview(null)
+    if (focusId && document.activeElement === document.body) {
+      document.getElementById("opening-grip-" + focusId)?.focus({ preventScroll: true })
+    }
+  }
+
+  function dropBefore(id: string, y: number) {
+    const rows = taskList.current?.querySelectorAll<HTMLLIElement>("[data-opening-task]")
+    for (const row of rows ?? []) {
+      if (row.dataset.openingTask === id) continue
+      const bounds = row.getBoundingClientRect()
+      if (y < bounds.top + bounds.height / 2) return row.dataset.openingTask ?? null
+    }
+    return null
+  }
+
+  function updateDrag() {
+    const active = taskDrag.current
+    if (!active) return
+    active.frame = 0
+    const before = dropBefore(active.id, active.y)
+    setDropHint(prior => prior?.id === active.id && prior.before === before ? prior : { id: active.id, before })
+    const edge = 56
+    const scroll = active.y < edge ? -12 : active.y > window.innerHeight - edge ? 12 : 0
+    if (scroll) {
+      const previousY = window.scrollY
+      window.scrollBy({ top: scroll, behavior: "instant" })
+      if (window.scrollY !== previousY) active.frame = requestAnimationFrame(updateDrag)
+    }
+  }
+
+  function startTaskDrag(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
+    if (event.button !== 0 || updating.current || taskDrag.current) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    taskDrag.current = { id, pointerId: event.pointerId, y: event.clientY, frame: 0 }
+    setDropHint({ id })
+  }
+
+  function moveTaskDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    const active = taskDrag.current
+    if (!active || active.pointerId !== event.pointerId) return
+    active.y = event.clientY
+    if (!active.frame) active.frame = requestAnimationFrame(updateDrag)
+  }
+
+  function finishTaskDrag(event: ReactPointerEvent<HTMLButtonElement>, commit: boolean) {
+    const active = taskDrag.current
+    if (!active || active.pointerId !== event.pointerId) return
+    taskDrag.current = null
+    if (active.frame) cancelAnimationFrame(active.frame)
+    setDropHint(null)
+    if (!commit || !data) return
+    const original = data.items.map(entry => entry.id)
+    if (!original.includes(active.id)) return
+    const ids = original.filter(id => id !== active.id)
+    const before = dropBefore(active.id, event.clientY)
+    const destination = before ? ids.indexOf(before) : ids.length
+    if (destination < 0 || destination === original.indexOf(active.id)) return
+    ids.splice(destination, 0, active.id)
+    void saveTaskOrder(ids)
+  }
+
+  function moveTaskByKey(event: ReactKeyboardEvent<HTMLButtonElement>, id: string) {
+    const offset = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0
+    if (!offset || !data || updating.current || taskDrag.current) return
+    event.preventDefault()
+    const ids = data.items.map(entry => entry.id)
+    const position = ids.indexOf(id)
+    const destination = position + offset
+    if (position < 0 || destination < 0 || destination >= ids.length) return
+    ids.splice(position, 1)
+    ids.splice(destination, 0, id)
+    void saveTaskOrder(ids, id)
   }
 
   async function showNote(id: string) {
@@ -265,6 +354,12 @@ export default function OpeningPanel() {
 
   const total = data?.items.length ?? 0
   const done = data?.items.filter((entry) => entry.done).length ?? 0
+  const currentItems = data?.items ?? []
+  const positions = new Map(orderPreview?.map((id, index) => [id, index]))
+  const items = orderPreview
+    ? [...currentItems].sort((a, b) => (positions.get(a.id) ?? total) - (positions.get(b.id) ?? total))
+    : currentItems
+  const dropLast = dropHint?.before === null && items.findLast(entry => entry.id !== dropHint.id)?.id
 
   return (
     <aside className={s.panel} aria-label="แผงเปิดร้าน">
@@ -289,9 +384,32 @@ export default function OpeningPanel() {
             </div>
             {!data.open && <p className={s.help}>เริ่มเช็กได้เวลา 08:00 น.</p>}
             {!!total && (
-              <ul className={s.items}>
-                {data.items.map((entry) => (
-                  <li key={entry.id} className={s.item}>
+              <ul ref={taskList} className={s.items}>
+                {items.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className={s.item}
+                    data-opening-task={entry.id}
+                    data-dragging={dropHint?.id === entry.id}
+                    data-drop={dropHint?.before === entry.id ? "before" : dropLast === entry.id ? "after" : undefined}
+                  >
+                    {total > 1 && (
+                      <button
+                        id={"opening-grip-" + entry.id}
+                        className={s.grip}
+                        type="button"
+                        aria-label={"จัดลำดับ " + entry.label}
+                        aria-keyshortcuts="ArrowUp ArrowDown"
+                        aria-disabled={busy}
+                        title="ลากเพื่อจัดลำดับ หรือใช้ปุ่มลูกศรขึ้นลง"
+                        onPointerDown={event => startTaskDrag(event, entry.id)}
+                        onPointerMove={moveTaskDrag}
+                        onPointerUp={event => finishTaskDrag(event, true)}
+                        onPointerCancel={event => finishTaskDrag(event, false)}
+                        onLostPointerCapture={event => finishTaskDrag(event, false)}
+                        onKeyDown={event => moveTaskByKey(event, entry.id)}
+                      ><Icon name="grip" /></button>
+                    )}
                     <label className={s.task} data-done={entry.done}>
                       <input type="checkbox" checked={entry.done} disabled={busy || !data.open} onChange={(event) => void mutate({
                         action: "check", id: entry.id, done: event.target.checked, day: data.day,

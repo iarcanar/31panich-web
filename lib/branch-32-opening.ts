@@ -9,6 +9,7 @@ type ImportantNote = OpeningState["notes"][number] & { encrypted: string }
 
 const prefix = "branch-32:opening:v1"
 const tasksKey = `${prefix}:tasks`
+const orderKey = `${prefix}:order`
 const notesKey = `${prefix}:notes`
 const progressKey = (day: string) => `${prefix}:day:${day}`
 
@@ -21,6 +22,7 @@ const starterTasks: OpeningTask[] = [
 const globals = globalThis as typeof globalThis & {
   branch32OpeningDev?: {
     tasks: Map<string, OpeningTask | false>
+    order: string[]
     notes: Map<string, ImportantNote>
     day: string
     progress: Set<string>
@@ -28,7 +30,7 @@ const globals = globalThis as typeof globalThis & {
   }
 }
 const local: NonNullable<typeof globals.branch32OpeningDev> = globals.branch32OpeningDev ??= {
-  tasks: new Map(), notes: new Map(), day: "", progress: new Set(), key: randomBytes(32),
+  tasks: new Map(), order: [], notes: new Map(), day: "", progress: new Set(), key: randomBytes(32),
 }
 
 const bangkokDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Bangkok", dateStyle: "short" })
@@ -76,16 +78,26 @@ async function readTasks() {
 export async function readOpening() {
   checkStorage()
   const time = openingTime()
-  const [tasks, notes, checked] = await Promise.all([
+  const [tasks, order, notes, checked] = await Promise.all([
     readTasks(),
+    redis ? redis.get<string[]>(orderKey) : local.order,
     redis ? redis.hgetall<Record<string, ImportantNote>>(notesKey) : Object.fromEntries(local.notes),
     redis
       ? redis.hgetall<Record<string, boolean>>(progressKey(time.day))
       : Object.fromEntries(Array.from(localProgress(time.day), id => [id, true])),
   ])
+  const sorted: OpeningTask[] = []
+  for (const id of order ?? []) {
+    const task = tasks.get(id)
+    if (task) {
+      sorted.push(task)
+      tasks.delete(id)
+    }
+  }
+  sorted.push(...tasks.values())
   const result: OpeningState = {
     ...time,
-    items: Array.from(tasks.values(), task => ({ ...task, done: checked?.[task.id] === true })),
+    items: sorted.map(task => ({ ...task, done: checked?.[task.id] === true })),
     notes: Object.values(notes ?? {}).map(({ id, title, color }) => ({ id, title, color })),
   }
   return result
@@ -114,6 +126,17 @@ export async function saveOpeningTask(id: string, task: OpeningTask | false) {
   checkStorage()
   if (redis) await redis.hset(tasksKey, { [id]: task })
   else local.tasks.set(id, task)
+  await announceOpening()
+}
+
+export async function reorderOpeningTasks(ids: string[]) {
+  checkStorage()
+  const tasks = await readTasks()
+  if (ids.length !== tasks.size || new Set(ids).size !== tasks.size || ids.some(id => !tasks.has(id))) {
+    throw new ReceiptError(409, "รายการเช็กลิสต์เปลี่ยนแล้ว กรุณาลากจัดลำดับอีกครั้ง")
+  }
+  if (redis) await redis.set(orderKey, ids)
+  else local.order = ids
   await announceOpening()
 }
 

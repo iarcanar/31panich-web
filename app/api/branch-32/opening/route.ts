@@ -2,7 +2,7 @@ import {
   receiptBody, ReceiptError, receiptId, receiptJSON, receiptResponse, requireBranchUser,
 } from "@/lib/branch-32"
 import {
-  checkOpeningTask, readOpening, removeOpeningNote, revealOpeningNote, saveOpeningNote, saveOpeningTask,
+  checkOpeningTask, readOpening, removeOpeningNote, reorderOpeningTasks, revealOpeningNote, saveOpeningNote, saveOpeningTask,
 } from "@/lib/branch-32-opening"
 import type { OpeningColor } from "@/lib/branch-32-opening-types"
 
@@ -37,6 +37,11 @@ export async function PATCH(request: Request) {
   try {
     await requireBranchUser(request)
     const body = await receiptBody(request)
+    if (body.action === "reorderItems") {
+      if (!Array.isArray(body.ids)) throw new ReceiptError(400, "ลำดับเช็กลิสต์ไม่ถูกต้อง")
+      await reorderOpeningTasks(body.ids.map(receiptId))
+      return receiptJSON(await readOpening())
+    }
     const id = receiptId(body.id)
     switch (body.action) {
       case "check":
