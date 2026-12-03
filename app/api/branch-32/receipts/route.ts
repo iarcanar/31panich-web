@@ -1,6 +1,6 @@
 import {
   changeReceipt, listReceipts, publicReceipt, receiptBody, receiptDate, ReceiptError,
-  receiptId, receiptJSON, receiptResponse, requireBranchUser,
+  receiptId, receiptJSON, receiptKind, receiptResponse, requireBranchUser,
 } from "@/lib/branch-32"
 import type { ReceiptFields } from "@/lib/branch-32-types"
 
@@ -21,8 +21,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await requireBranchUser(request)
-    const id = receiptId((await receiptBody(request)).id)
-    const receipt = await changeReceipt(id, current => current ? null : {})
+    const body = await receiptBody(request)
+    const id = receiptId(body.id)
+    const kind = receiptKind(body.kind)
+    const receipt = await changeReceipt(id, current => {
+      if (!current) return { kind }
+      if (current.kind !== kind) throw new ReceiptError(409, "บิลนี้ถูกสร้างเป็นอีกประเภทแล้ว")
+      return null
+    })
     return receiptJSON({ receipt: publicReceipt(receipt) })
   } catch (error) {
     return receiptResponse(error)
@@ -36,12 +42,14 @@ export async function PATCH(request: Request) {
     await requireBranchUser(request)
     const body = await receiptBody(request)
     const id = receiptId(body.id)
-    if (!body.fields || typeof body.fields !== "object" || Array.isArray(body.fields)) {
+    const kind = body.kind === undefined ? undefined : receiptKind(body.kind)
+    const input = body.fields ?? {}
+    if (typeof input !== "object" || Array.isArray(input)) {
       throw new ReceiptError(400, "ข้อมูลบิลไม่ถูกต้อง")
     }
     const fields: Partial<ReceiptFields> = {}
     for (const key of Object.keys(fieldLimits) as Array<keyof ReceiptFields>) {
-      const value = (body.fields as Record<string, unknown>)[key]
+      const value = (input as Record<string, unknown>)[key]
       if (value === undefined) continue
       if (typeof value !== "string" || value.length > fieldLimits[key] || (key === "date" && value && !receiptDate(value))) {
         throw new ReceiptError(400, "ข้อมูลบิลยาวเกินกำหนดหรือรูปแบบวันที่ไม่ถูกต้อง")
@@ -50,6 +58,7 @@ export async function PATCH(request: Request) {
     }
     const receipt = await changeReceipt(id, current => {
       if (!current) throw new ReceiptError(404, "ไม่พบบิลนี้")
+      if (kind && kind !== current.kind) return { ...fields, kind }
       return Object.keys(fields).length ? fields : null
     })
     return receiptJSON({ receipt: publicReceipt(receipt) })

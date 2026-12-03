@@ -1,5 +1,13 @@
+export const receiptKinds = {
+  cash: "บิลเงินสด 32พานิช",
+  supplier: "ใบวางบิลซัพพลายเออร์",
+} as const
+
+export type ReceiptKind = keyof typeof receiptKinds
+
 export type Receipt = {
   id: string
+  kind: ReceiptKind | null
   date: string
   customer: string
   receiver: string

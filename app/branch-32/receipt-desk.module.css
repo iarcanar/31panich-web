@@ -87,12 +87,6 @@
   padding-right: 3px;
   border-radius: 4px;
 }
-.sep {
-  height: 16px;
-  border-left: 1px solid #4a4a42;
-  margin: 0 2px;
-}
-.branch,
 .private,
 .account {
   color: var(--muted);
@@ -635,7 +629,6 @@
     gap: 7px;
     font-size: 13px;
   }
-  .branch,
   .private,
   .account {
     font-size: 11px;
@@ -703,8 +696,6 @@
   }
 }
 @media (max-width: 350px) {
-  .brand .sep,
-  .brand .branch,
   .account span {
     display: none;
   }
@@ -719,4 +710,80 @@
   .shell * {
     transition: none !important;
   }
+}
+.kindDialog {
+  margin: auto;
+  width: min(385px, calc(100% - 30px));
+  max-height: 85svh;
+  overflow: auto;
+  background: #20211c;
+  color: var(--text);
+  border: 1px solid #525346;
+  border-radius: 9px;
+  padding: 22px;
+  box-shadow: 0 18px 70px #0007;
+}
+.kindDialog::backdrop {
+  background: #080906c9;
+  backdrop-filter: blur(4px);
+}
+.kindDialog h2 {
+  font-size: 21px;
+  font-weight: 700;
+  margin: 0 0 15px;
+}
+.kindOption {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 12px;
+  border: 1px solid #43453a;
+  border-radius: 6px;
+  background: #272820;
+  padding: 12px;
+  margin: 8px 0;
+}
+.kindOption:hover,
+.kindOption:focus-visible {
+  border-color: var(--gold);
+  background: #313124;
+}
+.kindOption strong,
+.kindOption small {
+  display: block;
+}
+.kindOption strong {
+  font-size: 15px;
+}
+.kindOption small,
+.kindFooter small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.kindOption > svg {
+  margin-left: auto;
+  color: var(--gold);
+  width: 15px;
+}
+.kindFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.kindFooter button,
+.kindEdit {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--muted);
+  padding: 5px;
+}
+.kindEdit {
+  justify-self: start;
+  padding: 0;
+}
+.cardName .kindLabel {
+  color: #c8c4a9;
 }

@@ -3,8 +3,9 @@ import { branchUser } from "@/lib/branch-32"
 import ReceiptDesk from "./receipt-desk"
 
 export const metadata: Metadata = {
-  title: "โต๊ะรับบิล สาขาสามสอง",
-  description: "ระบบบันทึกบิลสำหรับพนักงานร้านสามสอง",
+  title: { absolute: "โต๊ะรับบิล | 32พานิช" },
+  description: "ระบบบันทึกบิลสำหรับพนักงาน 32พานิช",
+  openGraph: { title: "โต๊ะรับบิล | 32พานิช", siteName: "32พานิช" },
   robots: { index: false, follow: false },
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { EventEmitter } from "node:events"
 import { getSessionUser } from "@/lib/auth"
 import { redis } from "@/lib/blob-store"
-import type { Receipt } from "./branch-32-types"
+import { receiptKinds, type Receipt, type ReceiptKind } from "./branch-32-types"
 
 export const receiptKey = "branch-32:receipts:v1"
 export const receiptChannel = "branch-32:receipts:change"
@@ -62,6 +62,13 @@ export function receiptId(value: unknown): string {
   return value
 }
 
+export function receiptKind(value: unknown): ReceiptKind {
+  if (typeof value !== "string" || !Object.hasOwn(receiptKinds, value)) {
+    throw new ReceiptError(400, "กรุณาเลือกประเภทบิล")
+  }
+  return value as ReceiptKind
+}
+
 export async function receiptBody(request: Request): Promise<Record<string, unknown>> {
   const body: unknown = await request.json().catch(() => null)
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -81,8 +88,8 @@ function ensureStore() {
 }
 
 export function publicReceipt(record: StoredReceipt): Receipt {
-  const { id, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus } = record
-  return { id, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus }
+  const { id, kind, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus } = record
+  return { id, kind: kind ?? null, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus }
 }
 
 export async function listReceipts(since: string | null) {
@@ -129,10 +136,10 @@ export async function changeReceipt(
     const fields = update(current)
     if (!fields && current) return current
     if (!fields) throw new ReceiptError(404, "ไม่พบบิลนี้")
-    const updatedAt = new Date().toISOString()
+    const updatedAt = new Date(Math.max(Date.now(), current ? Date.parse(current.updatedAt) + 1 : 0)).toISOString()
     const revision = randomUUID()
     const defaults: Receipt = {
-      id, date: "", customer: "", receiver: "TEE", text: "", imageId: "",
+      id, kind: null, date: "", customer: "", receiver: "TEE", text: "", imageId: "",
       createdAt: updatedAt, updatedAt, ocrStatus: "idle",
     }
     const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }

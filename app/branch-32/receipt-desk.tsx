@@ -8,7 +8,12 @@ import {
   type ReactNode,
 } from "react"
 import { useRouter } from "next/navigation"
-import type { Receipt, ReceiptFields } from "@/lib/branch-32-types"
+import {
+  receiptKinds,
+  type ReceiptKind,
+  type Receipt,
+  type ReceiptFields,
+} from "@/lib/branch-32-types"
 import s from "./receipt-desk.module.css"
 
 const api = "/api/branch-32/receipts"
@@ -73,9 +78,10 @@ function Frame({
       <div className={s.wrap}>
         <header className={s.bar}>
           <div className={s.brand}>
-            <span className={s.mark}>31</span>สามหนึ่งพานิช
-            <span className={s.sep} />
-            <span className={s.branch}>สาขา 32</span>
+            <span className={s.mark} aria-hidden="true">
+              32
+            </span>
+            32พานิช
           </div>
           {account}
         </header>
@@ -144,7 +150,7 @@ function Login() {
           <h1>
             โต๊ะรับบิล<span>.</span>
           </h1>
-          <p>เข้าสู่ระบบด้วยบัญชีพนักงานเพื่อจัดการบิลสาขา 32</p>
+          <p>เข้าสู่ระบบด้วยบัญชีพนักงานเพื่อจัดการบิลของ 32พานิช</p>
           <form onSubmit={submit}>
             <label>
               ชื่อผู้ใช้
@@ -375,9 +381,11 @@ function Editor({
   receipt,
   update,
   dirty,
+  changeKind,
 }: {
   receipt: Receipt
   update: (r: Receipt) => void
+  changeKind: () => void
   dirty: (id: string, value: boolean) => void
 }) {
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
@@ -427,23 +435,28 @@ function Editor({
     timer.current = setTimeout(flush, 650)
   }
   const fields = { ...receipt, ...draft }
+  const partyLabel =
+    receipt.kind === "supplier" ? "ชื่อซัพพลายเออร์" : "ชื่อลูกค้า"
   return (
     <div className={s.editor}>
       <Photo receipt={receipt} update={update} />
       <div className={s.fields}>
+        <button className={s.kindEdit} type="button" onClick={changeKind}>
+          เปลี่ยนประเภทบิล
+        </button>
         <label>
-          ชื่อลูกค้า
+          {partyLabel}
           <input
             maxLength={180}
             value={fields.customer}
-            placeholder="ระบุชื่อลูกค้า"
+            placeholder={"ระบุ" + partyLabel}
             onChange={(e) => edit("customer", e.target.value)}
             onBlur={flush}
           />
         </label>
         <div className={s.pair}>
           <label>
-            วันที่ในบิล
+            {receipt.kind === "supplier" ? "วันที่วางบิล" : "วันที่ในบิล"}
             <input
               type="date"
               value={fields.date}
@@ -509,7 +522,10 @@ function Workspace({ userName }: { userName: string }) {
     [creating, setCreating] = useState(false)
   const [signingOut, setSigningOut] = useState(false),
     [refresh, setRefresh] = useState(0)
-  const createId = useRef(""),
+  const chooser = useRef<HTMLDialogElement>(null)
+  const [kindTarget, setKindTarget] = useState<Receipt | null>(null)
+  const [kindError, setKindError] = useState("")
+  const createId = useRef<Partial<Record<ReceiptKind, string>>>({}),
     creatingRef = useRef(false),
     unsaved = useRef(new Set<string>())
   useEffect(() => {
@@ -595,22 +611,37 @@ function Workspace({ userName }: { userName: string }) {
     setVisited((prev) => new Set(prev).add(id))
     setOpen((prev) => (prev === id ? "" : id))
   }
-  async function add() {
+  function chooseKind(receipt: Receipt | null) {
+    setKindTarget(receipt)
+    setKindError("")
+    chooser.current?.showModal()
+  }
+  async function add(kind: ReceiptKind) {
     if (creatingRef.current) return
     creatingRef.current = true
     setCreating(true)
     setError("")
     try {
-      createId.current ||= crypto.randomUUID()
-      const { receipt } = await request<{ receipt: Receipt }>(api, "POST", {
-        id: createId.current,
-      })
-      createId.current = ""
+      const result = kindTarget
+        ? await request<{ receipt: Receipt }>(api, "PATCH", {
+            id: kindTarget.id,
+            kind,
+          })
+        : await request<{ receipt: Receipt }>(api, "POST", {
+            id: (createId.current[kind] ||= crypto.randomUUID()),
+            kind,
+          })
+      const receipt = result.receipt
+      if (!kindTarget) delete createId.current[kind]
+      chooser.current?.close()
       update(receipt)
       setVisited((prev) => new Set(prev).add(receipt.id))
       setOpen(receipt.id)
+      requestAnimationFrame(() =>
+        document.getElementById("summary-" + receipt.id)?.focus(),
+      )
     } catch (e) {
-      setError(message(e))
+      setKindError(message(e))
     } finally {
       creatingRef.current = false
       setCreating(false)
@@ -649,14 +680,16 @@ function Workspace({ userName }: { userName: string }) {
     >
       <section className={s.hero}>
         <div>
-          <div className={s.eyebrow}>
-            <i /> สาขา 32
-          </div>
           <h1>
             โต๊ะรับบิล<span>.</span>
           </h1>
-          <p>ถ่ายภาพบิล อ่านข้อความ และบันทึกข้อมูลลูกค้า</p>
-          <button className={s.primary} onClick={add} disabled={creating}>
+          <p>ถ่ายภาพบิล อ่านข้อความ และจัดเก็บบิลของร้าน</p>
+          <button
+            className={s.primary}
+            onClick={() => chooseKind(null)}
+            aria-haspopup="dialog"
+            disabled={creating}
+          >
             <Icon name="plus" />
             {creating ? "กำลังเพิ่ม…" : "เพิ่มบิลใหม่"}
           </button>
@@ -668,6 +701,53 @@ function Workspace({ userName }: { userName: string }) {
           {error}
         </p>
       )}
+      <dialog
+        ref={chooser}
+        className={s.kindDialog}
+        aria-labelledby="kind-title"
+        onCancel={(e) => {
+          if (creatingRef.current) e.preventDefault()
+        }}
+      >
+        <h2 id="kind-title">เลือกประเภทบิล</h2>
+        {(["cash", "supplier"] as const).map((kind) => (
+          <button
+            key={kind}
+            className={s.kindOption}
+            type="button"
+            disabled={creating}
+            onClick={() => add(kind)}
+          >
+            <span className={s.cardIcon}>
+              <Icon name={kind === "cash" ? "paper" : "upload"} />
+            </span>
+            <span>
+              <strong>{receiptKinds[kind]}</strong>
+              <small>
+                {kind === "cash"
+                  ? "ร้านออกให้ลูกค้า"
+                  : "ร้านได้รับจากผู้จำหน่ายสินค้า"}
+              </small>
+            </span>
+            <Icon name="arrow" />
+          </button>
+        ))}
+        {kindError && (
+          <p role="alert" className={s.error}>
+            {kindError}
+          </p>
+        )}
+        <div className={s.kindFooter}>
+          <small role="status">{creating ? "กำลังบันทึก…" : ""}</small>
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => chooser.current?.close()}
+          >
+            ยกเลิก
+          </button>
+        </div>
+      </dialog>
       <section aria-label="รายการบิล">
         <div className={s.listHead}>
           <h2>
@@ -712,16 +792,25 @@ function Workspace({ userName }: { userName: string }) {
           return (
             <article className={s.card} key={r.id} data-open={expanded}>
               <button
+                id={"summary-" + r.id}
                 className={s.cardHead}
                 aria-expanded={expanded}
                 aria-controls={"receipt-" + r.id}
-                onClick={() => toggle(r.id)}
+                onClick={() => (r.kind ? toggle(r.id) : chooseKind(r))}
               >
                 <span className={s.cardIcon}>
                   <Icon name="paper" />
                 </span>
                 <span className={s.cardName}>
-                  <strong>{r.customer || "บิลใหม่"}</strong>
+                  <strong>
+                    {r.customer ||
+                      (r.kind ? receiptKinds[r.kind] : "บิลยังไม่ระบุประเภท")}
+                  </strong>
+                  {r.customer && (
+                    <small className={s.kindLabel}>
+                      {r.kind ? receiptKinds[r.kind] : "ยังไม่ระบุประเภท"}
+                    </small>
+                  )}
                   <small>
                     {r.date
                       ? new Date(r.date + "T12:00:00").toLocaleDateString(
@@ -748,6 +837,7 @@ function Workspace({ userName }: { userName: string }) {
                   {visited.has(r.id) && (
                     <Editor
                       receipt={r}
+                      changeKind={() => chooseKind(r)}
                       update={update}
                       dirty={(id, value) => {
                         if (value) unsaved.current.add(id)
