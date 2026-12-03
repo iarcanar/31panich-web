@@ -16,6 +16,7 @@ import {
   type ReceiptFields,
 } from "@/lib/branch-32-types"
 import OpeningPanel from "./opening-panel"
+import DeskNotes from "./desk-notes"
 import brandMark from "./brand-mark.webp"
 import s from "./receipt-desk.module.css"
 
@@ -92,6 +93,7 @@ function Frame({
           <div className={s.deskLayout}>
             {opening}
             <div className={s.receiptColumn}>{children}</div>
+            <DeskNotes />
           </div>
         ) : children}
       </div>
@@ -601,18 +603,24 @@ function Workspace({ userName }: { userName: string }) {
       if (!source && typeof EventSource !== "undefined") {
         source = new EventSource("/api/branch-32/events")
         const refreshOpening = () => window.dispatchEvent(new Event("branch-32:opening"))
+        const refreshNotes = () => window.dispatchEvent(new Event("branch-32:notes"))
         source.onopen = () => {
           void load()
           refreshOpening()
+          refreshNotes()
         }
         source.addEventListener("change", load)
         source.addEventListener("opening", refreshOpening)
+        source.addEventListener("notes", refreshNotes)
       }
       void load()
     }
     visible()
     const interval = setInterval(() => {
-      if (source?.readyState !== 1) void load()
+      if (source?.readyState !== 1) {
+        void load()
+        if (!document.hidden) window.dispatchEvent(new Event("branch-32:notes"))
+      }
     }, 9000)
     window.addEventListener("focus", load)
     document.addEventListener("visibilitychange", visible)
@@ -639,20 +647,20 @@ function Workspace({ userName }: { userName: string }) {
     setVisited((prev) => new Set(prev).add(id))
     setOpen((prev) => (prev === id ? "" : id))
   }
-  function chooseKind(receipt: Receipt | null) {
+  function chooseKind(receipt: Receipt) {
     setKindTarget(receipt)
     setKindError("")
     chooser.current?.showModal()
   }
-  async function add(kind: ReceiptKind) {
+  async function add(kind: ReceiptKind, target: Receipt | null = null) {
     if (creatingRef.current) return
     creatingRef.current = true
     setCreating(true)
     setError("")
     try {
-      const result = kindTarget
+      const result = target
         ? await request<{ receipt: Receipt }>(api, "PATCH", {
-            id: kindTarget.id,
+            id: target.id,
             kind,
           })
         : await request<{ receipt: Receipt }>(api, "POST", {
@@ -660,7 +668,7 @@ function Workspace({ userName }: { userName: string }) {
             kind,
           })
       const receipt = result.receipt
-      if (!kindTarget) delete createId.current[kind]
+      if (!target) delete createId.current[kind]
       chooser.current?.close()
       update(receipt)
       setVisited((prev) => new Set(prev).add(receipt.id))
@@ -669,7 +677,8 @@ function Workspace({ userName }: { userName: string }) {
         document.getElementById("summary-" + receipt.id)?.focus(),
       )
     } catch (e) {
-      setKindError(message(e))
+      if (target) setKindError(message(e))
+      else setError(message(e))
     } finally {
       creatingRef.current = false
       setCreating(false)
@@ -713,15 +722,10 @@ function Workspace({ userName }: { userName: string }) {
             โต๊ะรับบิล<span>.</span>
           </h1>
           <p>ถ่ายภาพบิล อ่านข้อความ และจัดเก็บบิลของร้าน</p>
-          <button
-            className={s.primary}
-            onClick={() => chooseKind(null)}
-            aria-haspopup="dialog"
-            disabled={creating}
-          >
-            <Icon name="plus" />
-            {creating ? "กำลังเพิ่ม…" : "เพิ่มบิลใหม่"}
-          </button>
+          <div className={s.createActions} aria-label="สร้างบิลใหม่" aria-busy={creating}>
+            <button className={s.primary} onClick={() => add("cash")} disabled={creating}><Icon name="plus"/>บิลร้าน32</button>
+            <button className={s.secondaryCreate} onClick={() => add("supplier")} disabled={creating}><Icon name="plus"/>ใบวางบิล</button>
+          </div>
         </div>
         <Scanner />
       </section>
@@ -745,7 +749,7 @@ function Workspace({ userName }: { userName: string }) {
             className={s.kindOption}
             type="button"
             disabled={creating}
-            onClick={() => add(kind)}
+            onClick={() => { if (kindTarget) void add(kind, kindTarget) }}
           >
             <span className={s.cardIcon}>
               <Icon name={kind === "cash" ? "paper" : "upload"} />
@@ -812,7 +816,7 @@ function Workspace({ userName }: { userName: string }) {
                   : "ยังไม่มีบิลในสาขานี้"}
             </h3>
             {!loading && !syncError && (
-              <p>กด “เพิ่มบิลใหม่” เพื่อเริ่มบันทึกบิลใบแรก</p>
+              <p>เลือก “บิลร้าน32” หรือ “ใบวางบิล” เพื่อเริ่มบันทึกบิลใบแรก</p>
             )}
           </div>
         )}

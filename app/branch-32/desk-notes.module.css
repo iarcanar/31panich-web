@@ -1,0 +1,161 @@
+.panel {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #383a31;
+  border-radius: 9px;
+  background: #1b1c18;
+  color: #efeee6;
+}
+.head,
+.head h2,
+.summary,
+.actions,
+.confirm {
+  display: flex;
+  align-items: center;
+}
+.head {
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.head h2 {
+  gap: 9px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.head h2 svg {
+  color: #e6cc62;
+}
+.add {
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  color: #f5d54e;
+  background: #302f22;
+  border: 1px solid #504c32;
+  font-size: 22px;
+  line-height: 1;
+}
+.card {
+  border: 1px solid #494b3c;
+  border-radius: 8px;
+  background: #272820;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.summary {
+  width: 100%;
+  padding: 11px 13px;
+  min-height: 44px;
+  gap: 9px;
+  justify-content: space-between;
+  text-align: left;
+}
+.summary:hover {
+  background: #2f3026;
+}
+.summary strong {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+}
+.chevron {
+  width: 7px;
+  height: 7px;
+  border: solid #b7b8a7;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  flex: none;
+  margin-right: 3px;
+  transition: transform 0.15s;
+}
+.chevron[data-open="true"] {
+  transform: rotate(225deg);
+}
+.body {
+  padding: 0 12px 12px;
+}
+.body:has(> form):first-child {
+  padding-top: 12px;
+}
+.copy,
+.conflict p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #d3d3c6;
+}
+.actions,
+.confirm {
+  gap: 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.actions button,
+.confirm button,
+.error button,
+.conflict button {
+  font-size: 12px;
+  color: #d4d1ba;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 30px;
+}
+.actions .save {
+  background: #ffda43;
+  color: #201e12;
+  text-decoration: none;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 4px;
+}
+.form {
+  display: grid;
+  gap: 8px;
+}
+.form label {
+  font-size: 12px;
+  color: #d7d7ca;
+  display: grid;
+  gap: 4px;
+}
+.form input,
+.form textarea {
+  background: #191a15;
+  border: 1px solid #535445;
+  border-radius: 4px;
+  color: #f3f2eb;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  font-size: 16px;
+}
+.form textarea {
+  resize: vertical;
+}
+.form .actions {
+  margin-top: 2px;
+}
+.empty {
+  margin: 4px 0;
+  color: #aaa99d;
+  font-size: 13px;
+}
+.confirm,
+.error,
+.conflict {
+  font-size: 12px;
+  color: #efbea7;
+}
+.conflict {
+  border-left: 2px solid #d7b778;
+  padding-left: 8px;
+}
+@media (max-width: 929px) {
+  .panel {
+    margin-top: 18px;
+  }
+}
