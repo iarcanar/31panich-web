@@ -14,6 +14,7 @@ import {
   type Receipt,
   type ReceiptFields,
 } from "@/lib/branch-32-types"
+import OpeningPanel from "./opening-panel"
 import s from "./receipt-desk.module.css"
 
 const api = "/api/branch-32/receipts"
@@ -69,13 +70,15 @@ function Scanner() {
 function Frame({
   children,
   account,
+  opening,
 }: {
   children: ReactNode
   account?: ReactNode
+  opening?: ReactNode
 }) {
   return (
     <main className={s.shell}>
-      <div className={s.wrap}>
+      <div className={opening ? s.deskWrap : s.wrap}>
         <header className={s.bar}>
           <div className={s.brand}>
             <span className={s.mark} aria-hidden="true">
@@ -85,7 +88,12 @@ function Frame({
           </div>
           {account}
         </header>
-        {children}
+        {opening ? (
+          <div className={s.deskLayout}>
+            {opening}
+            <div className={s.receiptColumn}>{children}</div>
+          </div>
+        ) : children}
       </div>
     </main>
   )
@@ -592,8 +600,13 @@ function Workspace({ userName }: { userName: string }) {
       }
       if (!source && typeof EventSource !== "undefined") {
         source = new EventSource("/api/branch-32/events")
-        source.onopen = load
+        const refreshOpening = () => window.dispatchEvent(new Event("branch-32:opening"))
+        source.onopen = () => {
+          void load()
+          refreshOpening()
+        }
         source.addEventListener("change", load)
+        source.addEventListener("opening", refreshOpening)
       }
       void load()
     }
@@ -679,6 +692,7 @@ function Workspace({ userName }: { userName: string }) {
   }
   return (
     <Frame
+      opening={<OpeningPanel />}
       account={
         <div className={s.account}>
           <span>{userName}</span>

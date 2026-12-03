@@ -17,6 +17,28 @@
   max-width: 840px;
   margin: auto;
 }
+.deskWrap {
+  max-width: 1148px;
+  margin: auto;
+}
+.deskLayout {
+  margin-top: 20px;
+}
+.receiptColumn {
+  min-width: 0;
+}
+.receiptColumn .hero {
+  margin-top: 0;
+}
+@media (min-width: 930px) {
+  .deskLayout {
+    display: grid;
+    grid-template-columns: 286px minmax(0, 1fr);
+    align-items: start;
+    gap: 22px;
+    margin-top: 28px;
+  }
+}
 .shell svg {
   width: 19px;
   height: 19px;

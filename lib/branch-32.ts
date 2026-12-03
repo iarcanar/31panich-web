@@ -33,7 +33,7 @@ export class ReceiptError extends Error {
 export function receiptResponse(error: unknown) {
   if (error instanceof ReceiptError) return receiptJSON({ error: error.message }, error.status)
   console.error("[branch-32] Request failed:", error instanceof Error ? error.name : "Unknown error")
-  return receiptJSON({ error: "ระบบบันทึกบิลขัดข้องชั่วคราว กรุณาลองใหม่" }, 500)
+  return receiptJSON({ error: "ระบบ 32พานิชขัดข้องชั่วคราว กรุณาลองใหม่" }, 500)
 }
 
 export function receiptJSON(body: unknown, status = 200) {

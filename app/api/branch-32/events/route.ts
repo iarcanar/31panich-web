@@ -18,6 +18,7 @@ export async function GET(request: Request) {
           if (!closed) controller.enqueue(encoder.encode(message))
         }
         const change = () => send("event: change\ndata: change\n\n")
+        const opening = () => send("event: opening\ndata: change\n\n")
         const heartbeat = setInterval(() => send(": keepalive\n\n"), 15000)
         const expiry = setTimeout(() => close(), 105000)
         function close(cancelled = false) {
@@ -31,6 +32,7 @@ export async function GET(request: Request) {
             void subscriber.unsubscribe().catch(() => {})
           } else {
             branchDevStore.events.off("change", change)
+            branchDevStore.events.off("opening", opening)
           }
           if (!cancelled) controller.close()
         }
@@ -40,10 +42,11 @@ export async function GET(request: Request) {
         send("retry: 3000\n\n")
         if (subscriber) {
           subscriber.on("subscribe", change)
-          subscriber.on("message", change)
+          subscriber.on("message", ({ message }) => message === "opening" ? opening() : change())
           subscriber.on("error", closeOnAbort)
         } else {
           branchDevStore.events.on("change", change)
+          branchDevStore.events.on("opening", opening)
           change()
         }
         if (request.signal.aborted) close()
