@@ -29,6 +29,15 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "*.public.blob.vercel-storage.com" },
     ],
   },
+  async rewrites() {
+    return {
+      beforeFiles: [{
+        source: "/",
+        has: [{ type: "host", value: "32\\.31panich\\.co\\.th" }],
+        destination: "/branch-32",
+      }],
+    }
+  },
   async headers() {
     return [
       {

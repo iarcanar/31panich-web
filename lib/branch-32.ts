@@ -1,0 +1,152 @@
+import { randomUUID } from "node:crypto"
+import { EventEmitter } from "node:events"
+import { getSessionUser } from "@/lib/auth"
+import { redis } from "@/lib/blob-store"
+import type { Receipt } from "./branch-32-types"
+
+export const receiptKey = "branch-32:receipts:v1"
+export const receiptChannel = "branch-32:receipts:change"
+
+type StoredReceipt = Receipt & {
+  revision: string
+  imageVersion?: number
+  ocrLease?: string
+  ocrStartedAt?: number
+  ocrText?: string
+}
+
+const dev = globalThis as typeof globalThis & {
+  branch32Store?: { records: Map<string, StoredReceipt>; version: string; events: EventEmitter }
+}
+export const branchDevStore = dev.branch32Store ??= {
+  records: new Map(),
+  version: "",
+  events: new EventEmitter(),
+}
+
+export class ReceiptError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+
+export function receiptResponse(error: unknown) {
+  if (error instanceof ReceiptError) return receiptJSON({ error: error.message }, error.status)
+  console.error("[branch-32] Request failed:", error instanceof Error ? error.name : "Unknown error")
+  return receiptJSON({ error: "ระบบบันทึกบิลขัดข้องชั่วคราว กรุณาลองใหม่" }, 500)
+}
+
+export function receiptJSON(body: unknown, status = 200) {
+  return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } })
+}
+
+export async function branchUser() {
+  if (!process.env.ADMIN_USERS) return null
+  const user = await getSessionUser()
+  return user && (user.role === "admin" || user.role === "manager") ? user : null
+}
+
+export async function requireBranchUser(request: Request) {
+  if (!await branchUser()) throw new ReceiptError(401, "กรุณาเข้าสู่ระบบอีกครั้ง")
+  if (request.method !== "GET") {
+    const origin = request.headers.get("origin")
+    const host = request.headers.get("host") ?? new URL(request.url).host
+    if (origin && new URL(origin).host !== host) throw new ReceiptError(403, "เปิดแอปจากลิงก์ของร้านแล้วลองอีกครั้ง")
+  }
+}
+
+export function receiptId(value: unknown): string {
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)) {
+    throw new ReceiptError(400, "รหัสบิลไม่ถูกต้อง")
+  }
+  return value
+}
+
+export async function receiptBody(request: Request): Promise<Record<string, unknown>> {
+  const body: unknown = await request.json().catch(() => null)
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ReceiptError(400, "ข้อมูลบิลไม่ถูกต้อง")
+  }
+  return body as Record<string, unknown>
+}
+
+export function receiptDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return ""
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : ""
+}
+
+function ensureStore() {
+  if (!redis && process.env.VERCEL === "1") throw new ReceiptError(503, "ระบบเก็บบิลยังไม่พร้อม")
+}
+
+export function publicReceipt(record: StoredReceipt): Receipt {
+  const { id, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus } = record
+  return { id, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus }
+}
+
+export async function listReceipts(since: string | null) {
+  ensureStore()
+  if (redis && since && await redis.hget(receiptKey, "_version") === since) return null
+  if (!redis && since && branchDevStore.version === since) return null
+  const stored = redis ? await redis.hgetall<Record<string, StoredReceipt | string>>(receiptKey) : null
+  const updatedAt = redis ? String(stored?._version ?? "") : branchDevStore.version
+  const records = redis
+    ? Object.values(stored ?? {}).filter((value): value is StoredReceipt => !!value && typeof value === "object")
+    : Array.from(branchDevStore.records.values())
+  return { receipts: records.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicReceipt), updatedAt }
+}
+
+export async function getReceipt(id: string) {
+  ensureStore()
+  return redis ? await redis.hget<StoredReceipt>(receiptKey, id) : branchDevStore.records.get(id) ?? null
+}
+
+export async function existingReceipt(id: string) {
+  const receipt = await getReceipt(id)
+  if (!receipt) throw new ReceiptError(404, "ไม่พบบิลนี้")
+  return receipt
+}
+
+const writeReceipt = `
+local prior = redis.call('HGET', KEYS[1], ARGV[1])
+if prior then
+  if cjson.decode(prior).revision ~= ARGV[2] then return 0 end
+elseif ARGV[2] ~= '' then
+  return 0
+end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[3], '_version', ARGV[4])
+redis.pcall('PUBLISH', ARGV[5], 'change')
+return 1
+`
+
+export async function changeReceipt(
+  id: string,
+  update: (current: StoredReceipt | null) => Partial<StoredReceipt> | null,
+) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const current = await getReceipt(id)
+    const fields = update(current)
+    if (!fields && current) return current
+    if (!fields) throw new ReceiptError(404, "ไม่พบบิลนี้")
+    const updatedAt = new Date().toISOString()
+    const revision = randomUUID()
+    const defaults: Receipt = {
+      id, date: "", customer: "", receiver: "TEE", text: "", imageId: "",
+      createdAt: updatedAt, updatedAt, ocrStatus: "idle",
+    }
+    const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }
+    if (redis) {
+      const written = await redis.eval(writeReceipt, [receiptKey], [
+        id, current?.revision ?? "", JSON.stringify(next), revision, receiptChannel,
+      ])
+      if (written === 1) return next
+    } else if (branchDevStore.records.get(id)?.revision === current?.revision) {
+      branchDevStore.records.set(id, next)
+      branchDevStore.version = revision
+      branchDevStore.events.emit("change")
+      return next
+    }
+  }
+  throw new ReceiptError(409, "มีการแก้ไขพร้อมกัน กรุณาบันทึกอีกครั้ง")
+}
