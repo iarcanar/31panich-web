@@ -17,6 +17,8 @@ import {
 } from "@/lib/branch-32-types"
 import OpeningPanel from "./opening-panel"
 import DeskNotes from "./desk-notes"
+import MobileTray, { useDeskAppearance } from "./mobile-tray"
+import type { DeskPane } from "./tray-icon"
 import brandMark from "./brand-mark.webp"
 import catDeskHero from "./cat-desk-hero.webp"
 import s from "./receipt-desk.module.css"
@@ -80,8 +82,15 @@ function Frame({
   account?: ReactNode
   opening?: ReactNode
 }) {
+  const [pane, setPane] = useState<DeskPane>("receipts")
+  const appearance = useDeskAppearance()
   return (
-    <main className={s.shell}>
+    <main
+      className={s.shell}
+      data-branch-theme={appearance.theme}
+      data-branch-font={appearance.font}
+      data-workspace={!!opening}
+    >
       <div className={opening ? s.deskWrap : s.wrap}>
         <header className={s.bar}>
           <div className={s.brand}>
@@ -92,11 +101,18 @@ function Frame({
         </header>
         {opening ? (
           <div className={s.deskLayout}>
-            {opening}
-            <div className={s.receiptColumn}>{children}</div>
-            <DeskNotes />
+            <div id="desk-pane-opening" className={s.pane} data-current={pane === "opening"}>
+              {opening}
+            </div>
+            <div id="desk-pane-receipts" className={s.receiptColumn} data-current={pane === "receipts"}>
+              {children}
+            </div>
+            <div id="desk-pane-notes" className={s.pane} data-current={pane === "notes"}>
+              <DeskNotes />
+            </div>
           </div>
         ) : children}
+        {opening && <MobileTray pane={pane} onPane={setPane} appearance={appearance} />}
       </div>
     </main>
   )

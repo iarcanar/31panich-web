@@ -4,6 +4,7 @@
   --muted: #a5a69e;
   --border: #363832;
   color: var(--text);
+  font-size: calc(16px * var(--desk-scale, 1));
   min-height: 100svh;
   background: #111210;
   color-scheme: dark;
@@ -92,7 +93,7 @@
 }
 .brand {
   gap: 10px;
-  font-size: 15px;
+  font-size: calc(15px * var(--desk-scale, 1));
   font-weight: 700;
 }
 .mark {
@@ -104,7 +105,7 @@
 .private,
 .account {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
   font-weight: 500;
 }
 .private,
@@ -164,7 +165,7 @@
   gap: 8px;
   color: var(--gold);
   font-weight: 600;
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
 }
 .eyebrow i {
   display: block;
@@ -174,7 +175,7 @@
 }
 .hero h1,
 .login h1 {
-  font-size: clamp(36px, 5vw, 54px);
+  font-size: calc(clamp(36px, 5vw, 54px) * var(--desk-scale, 1));
   line-height: 1.25;
   letter-spacing: -0.045em;
   font-weight: 750;
@@ -188,7 +189,7 @@
 .hero p,
 .loginBody > p,
 .empty p {
-  font-size: 14px;
+  font-size: calc(14px * var(--desk-scale, 1));
   color: var(--muted);
   line-height: 1.65;
 }
@@ -201,7 +202,7 @@
   font-weight: 700;
   gap: 8px;
   justify-content: center;
-  font-size: 14px;
+  font-size: calc(14px * var(--desk-scale, 1));
 }
 .primary:hover {
   background: #ffe572;
@@ -342,7 +343,7 @@
 }
 .listHead h2 {
   gap: 9px;
-  font-size: 20px;
+  font-size: calc(20px * var(--desk-scale, 1));
   font-weight: 700;
 }
 .listHead h2 span {
@@ -358,7 +359,7 @@
 .listHead small {
   gap: 7px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--desk-scale, 1));
 }
 .listHead small i {
   width: 6px;
@@ -389,11 +390,11 @@
 }
 .empty h3 {
   font-weight: 600;
-  font-size: 16px;
+  font-size: calc(16px * var(--desk-scale, 1));
   margin: 12px 0 3px;
 }
 .empty p {
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
 }
 .card {
   background: #1c1d1a;
@@ -429,16 +430,16 @@
 }
 .cardName strong {
   font-weight: 650;
-  font-size: 16px;
+  font-size: calc(16px * var(--desk-scale, 1));
 }
 .cardName small,
 .photo small,
 .save span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
 }
 .status {
-  font-size: 11px;
+  font-size: calc(11px * var(--desk-scale, 1));
   background: #2d2e27;
   color: #cccdc1;
   border-radius: 4px;
@@ -482,7 +483,7 @@
 .photo h3,
 .fields label,
 .login label {
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
   font-weight: 600;
 }
 .photo h3 {
@@ -524,7 +525,7 @@
 }
 .drop strong {
   margin-top: 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--desk-scale, 1));
 }
 .tools {
   gap: 6px;
@@ -539,7 +540,7 @@
   background: #292a23;
   border-radius: 4px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
 }
 .tools button {
   flex: 1;
@@ -571,7 +572,7 @@
   border-radius: 5px;
   padding: 9px 11px;
   min-height: 42px;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--desk-scale, 1)));
   font-weight: 400;
 }
 .fields textarea {
@@ -579,7 +580,7 @@
 }
 .fields :is(input, textarea)::placeholder {
   color: #818479;
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
 }
 .fields {
   display: grid;
@@ -597,14 +598,14 @@
 }
 .error {
   color: #ffc0ab !important;
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
   margin: 10px 0;
 }
 .link {
   color: var(--gold);
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
 }
 .login {
   max-width: 405px;
@@ -630,10 +631,10 @@
   padding: 26px 30px 30px;
 }
 .login h1 {
-  font-size: 39px;
+  font-size: calc(39px * var(--desk-scale, 1));
 }
 .loginBody > p {
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
 }
 .login form {
   display: grid;
@@ -653,11 +654,11 @@
   }
   .brand {
     gap: 7px;
-    font-size: 13px;
+    font-size: calc(13px * var(--desk-scale, 1));
   }
   .private,
   .account {
-    font-size: 11px;
+    font-size: calc(11px * var(--desk-scale, 1));
   }
   .hero {
     padding: 22px 18px;
@@ -666,7 +667,7 @@
   }
   .hero p {
     max-width: 215px;
-    font-size: 12px;
+    font-size: calc(12px * var(--desk-scale, 1));
   }
   .hero .primary {
     margin-top: 16px;
@@ -679,7 +680,7 @@
     height: auto;
   }
   .listHead h2 {
-    font-size: 18px;
+    font-size: calc(18px * var(--desk-scale, 1));
   }
   .editor {
     grid-template-columns: 1fr;
@@ -699,11 +700,11 @@
     height: 37px;
   }
   .cardName strong {
-    font-size: 14px;
+    font-size: calc(14px * var(--desk-scale, 1));
   }
   .cardName small,
   .status {
-    font-size: 10px;
+    font-size: calc(10px * var(--desk-scale, 1));
   }
   .status {
     padding: 3px 5px;
@@ -748,7 +749,7 @@
   backdrop-filter: blur(4px);
 }
 .kindDialog h2 {
-  font-size: 21px;
+  font-size: calc(21px * var(--desk-scale, 1));
   font-weight: 700;
   margin: 0 0 15px;
 }
@@ -774,12 +775,12 @@
   display: block;
 }
 .kindOption strong {
-  font-size: 15px;
+  font-size: calc(15px * var(--desk-scale, 1));
 }
 .kindOption small,
 .kindFooter small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
 }
 .kindOption > svg {
   margin-left: auto;
@@ -794,7 +795,7 @@
 }
 .kindFooter button,
 .kindEdit {
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
   text-decoration: underline;
   text-underline-offset: 3px;
   color: var(--muted);
@@ -826,7 +827,7 @@
   padding: 6px 0;
   border: 0;
   font: inherit;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--desk-scale, 1)));
   font-weight: 400;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -841,7 +842,7 @@
 }
 .createActions { display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
 .hero .createActions .primary { margin:0; }
-.secondaryCreate { display:flex; align-items:center; justify-content:center; gap:7px; min-height:42px; padding:9px 15px; border:1px solid #71663d; border-radius:5px; background:#302f21; color:#ffe585; font-weight:700; font-size:14px; }
+.secondaryCreate { display:flex; align-items:center; justify-content:center; gap:7px; min-height:42px; padding:9px 15px; border:1px solid #71663d; border-radius:5px; background:#302f21; color:#ffe585; font-weight:700; font-size:calc(14px * var(--desk-scale, 1)); }
 .secondaryCreate:hover { background:#413d26; }
 @media(min-width:930px) {
   .deskWrap {max-width:1450px;}
@@ -854,4 +855,25 @@
 @media(max-width:600px) {
   .createActions {margin-top:14px;gap:6px;}
   .createActions button {padding:8px 10px;}
+}
+.pane { min-width:0; }
+.shell[data-branch-font=small] {--desk-scale:.9}
+.shell[data-branch-font=large] {--desk-scale:1.2}
+.shell[data-branch-theme=light] {--desk-surface:#fff8e8;--gold:#80601a;--text:#322c21;--muted:#685e4c;--border:#cdbfa2;background:#f4ecdb;color-scheme:light}
+.shell[data-branch-theme=light] :is(.hero,.loginArt) {background:linear-gradient(112deg,#fff8df,#e5d7b5);border-color:#d2be93}
+.shell[data-branch-theme=light] :is(.card,.login,.kindDialog,.empty) {background:#fff9ed;border-color:var(--border)}
+.shell[data-branch-theme=light] :is(.cardHead:hover,.account button:hover,.kindOption,.tools button,.save button,.listHead h2 span,.status,.drop,.empty>span,.cardIcon) {color:#514635;background:#eee4cf;border-color:#ccbd9e}
+.shell[data-branch-theme=light] :is(.fields input,.fields textarea,.login input) {background:#fffdf6;border-color:#bdae91;color:var(--text)}
+.shell[data-branch-theme=light] .fields .noteInput textarea {background:transparent}
+.shell[data-branch-theme=light] :is(.primary,.primary:hover){background:#f5ce4a;color:#352809}
+.shell[data-branch-theme=light] .secondaryCreate {background:#f5e5af;border-color:#c6a754;color:#51400d}
+.shell[data-branch-theme=light] .status[data-state=done]{color:#32542d}
+.shell[data-branch-theme=light] .status[data-state=failed],.shell[data-branch-theme=light] .error {color:#8c371e!important}
+.shell[data-branch-theme=light] .cardName .kindLabel,.shell[data-branch-theme=light] .drop>button svg {color:#69551e}
+.shell[data-branch-theme=light] .fields :is(input,textarea)::placeholder {color:#796d5c}
+.shell[data-branch-theme=light] .listHead small i {background:#567b39}
+@media(max-width:759px){
+  .shell[data-workspace=true]{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  .deskLayout>[data-current=false]{display:none}
+  .deskLayout{margin-top:16px}
 }

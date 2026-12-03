@@ -21,7 +21,7 @@
 }
 .head h2 {
   gap: 9px;
-  font-size: 19px;
+  font-size: calc(19px * var(--desk-scale, 1));
   font-weight: 700;
   line-height: 1.4;
 }
@@ -35,7 +35,7 @@
   color: #f5d54e;
   background: #302f22;
   border: 1px solid #504c32;
-  font-size: 22px;
+  font-size: calc(22px * var(--desk-scale, 1));
   line-height: 1;
 }
 .card {
@@ -58,7 +58,7 @@
 }
 .summary strong {
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: calc(14px * var(--desk-scale, 1));
   font-weight: 600;
 }
 .chevron {
@@ -84,7 +84,7 @@
 .conflict p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: calc(14px * var(--desk-scale, 1));
   line-height: 1.65;
   color: #d3d3c6;
 }
@@ -98,7 +98,7 @@
 .confirm button,
 .error button,
 .conflict button {
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
   color: #d4d1ba;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -117,7 +117,7 @@
   gap: 8px;
 }
 .form label {
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
   color: #d7d7ca;
   display: grid;
   gap: 4px;
@@ -131,7 +131,7 @@
   width: 100%;
   min-width: 0;
   padding: 7px 8px;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--desk-scale, 1)));
 }
 .form textarea {
   resize: vertical;
@@ -142,12 +142,12 @@
 .empty {
   margin: 4px 0;
   color: #aaa99d;
-  font-size: 13px;
+  font-size: calc(13px * var(--desk-scale, 1));
 }
 .confirm,
 .error,
 .conflict {
-  font-size: 12px;
+  font-size: calc(12px * var(--desk-scale, 1));
   color: #efbea7;
 }
 .conflict {
@@ -159,3 +159,13 @@
     margin-top: 18px;
   }
 }
+:global([data-branch-theme=light]) .panel {color:var(--text);background:#fff9ed;border-color:var(--border)}
+:global([data-branch-theme=light]) .head h2 svg {color:var(--gold)}
+:global([data-branch-theme=light]) .add {background:#f4e3ad;color:#675016;border-color:#c2ac70}
+:global([data-branch-theme=light]) .card {background:#f4ead6;border-color:#cebfa3}
+:global([data-branch-theme=light]) .summary:hover {background:#ede0c5}
+:global([data-branch-theme=light]) .chevron {border-color:#675c48}
+:global([data-branch-theme=light]) :is(.copy,.conflict p,.form label,.actions button,.error button,.confirm button,.conflict button,.empty) {color:#5a503e}
+:global([data-branch-theme=light]) .form :is(input,textarea) {color:var(--text);background:#fffdf6;border-color:#bdae91}
+:global([data-branch-theme=light]) :is(.confirm,.error,.conflict){color:#853d26}
+@media(max-width:759px){.panel{margin-top:0}}
