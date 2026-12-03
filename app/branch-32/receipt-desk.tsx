@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { useRouter } from "next/navigation"
+import Image from "next/image"
 import {
   receiptKinds,
   type ReceiptKind,
@@ -15,6 +16,7 @@ import {
   type ReceiptFields,
 } from "@/lib/branch-32-types"
 import OpeningPanel from "./opening-panel"
+import brandMark from "./brand-mark.webp"
 import s from "./receipt-desk.module.css"
 
 const api = "/api/branch-32/receipts"
@@ -81,9 +83,7 @@ function Frame({
       <div className={opening ? s.deskWrap : s.wrap}>
         <header className={s.bar}>
           <div className={s.brand}>
-            <span className={s.mark} aria-hidden="true">
-              32
-            </span>
+            <Image src={brandMark} alt="" width={34} height={34} unoptimized className={s.mark} />
             32พานิช
           </div>
           {account}

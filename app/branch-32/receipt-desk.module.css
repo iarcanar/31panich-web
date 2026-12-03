@@ -96,18 +96,10 @@
   font-weight: 700;
 }
 .mark {
-  width: 31px;
-  height: 29px;
-  display: grid;
-  place-items: center;
-  background: var(--gold);
-  color: #161710;
-  font:
-    bold italic 22px/1 Arial,
-    sans-serif;
-  letter-spacing: -3px;
-  padding-right: 3px;
-  border-radius: 4px;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  object-fit: contain;
 }
 .private,
 .account {
