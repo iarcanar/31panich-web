@@ -505,6 +505,7 @@
 }
 .drop > a,
 .drop > button {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -517,6 +518,15 @@
   max-width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.drop .localPreview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: #151611;
+}
+.shell[data-branch-theme="light"] .drop .localPreview {
+  background: #eee4cf;
 }
 .drop > button svg {
   width: 28px;
@@ -600,6 +610,14 @@
   color: #ffc0ab !important;
   font-size: calc(13px * var(--desk-scale, 1));
   margin: 10px 0;
+}
+.writeError {
+  margin: 12px 16px 0;
+  font-size: calc(13px * var(--desk-scale, 1));
+  color: var(--muted);
+}
+.writeError button {
+  margin-inline-start: 8px;
 }
 .link {
   color: var(--gold);

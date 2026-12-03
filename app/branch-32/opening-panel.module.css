@@ -347,3 +347,4 @@
 :global([data-branch-theme=light]) .form :is(input,select,textarea) {background:#fffdf6;border-color:#bdae91}
 :global([data-branch-theme=light]) .actions .remove,:global([data-branch-theme=light]) .error {color:#893521}
 :global([data-branch-theme=light]) .error {background:#f7dfd6;border-color:#cfa18e}
+.pending {color:var(--muted);font-size:calc(10px * var(--desk-scale,1));white-space:nowrap}

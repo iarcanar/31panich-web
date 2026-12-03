@@ -4,6 +4,7 @@ export const receiptKinds = {
 } as const
 
 export type ReceiptKind = keyof typeof receiptKinds
+export const defaultReceiptReceiver = "TEE"
 
 export type Receipt = {
   id: string

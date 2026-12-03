@@ -18,28 +18,48 @@ function NoteCard({
   newId,
   refresh,
   finish,
+  commit,
+  hold,
+  missing,
+  initiallyExpanded,
 }: {
   note?: DeskNote
   newId?: string
   refresh: () => Promise<void>
   finish?: () => void
+  commit: (id: string, note: DeskNote | null) => void
+  hold: (id: string, pin: boolean) => void
+  missing?: boolean
+  initiallyExpanded?: boolean
 }) {
-  const [expanded, setExpanded] = useState(!!newId)
+  const [expanded, setExpanded] = useState(!!newId || !!initiallyExpanded)
   const [draft, setDraft] = useState<Draft | null>(
     newId ? { id: newId, title: "", text: "", expectedUpdatedAt: null } : null,
   )
   const [removeVersion, setRemoveVersion] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<Draft | null>(null)
+  const [removing, setRemoving] = useState(false)
   const lock = useRef(false)
   const id = note?.id ?? newId
-  const stale = draft && note && draft.expectedUpdatedAt !== note.updatedAt
+  const stale =
+    draft &&
+    note &&
+    draft.expectedUpdatedAt !== (missing ? null : note.updatedAt)
 
-  async function mutate(body: object) {
+  async function mutate(
+    body:
+      | ({ action: "save" } & Draft)
+      | { action: "remove"; id: string | undefined; expectedUpdatedAt: string },
+  ) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
     setError("")
+    if (body.action === "save") setPreview(body)
+    else setRemoving(true)
+    if (id) hold(id, true)
     try {
       const res = await fetch(endpoint, {
         method: "PATCH",
@@ -57,13 +77,21 @@ function NoteCard({
         const data = await res.json().catch(() => ({}))
         throw Error(data.error || "บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง")
       }
-      await refresh()
+      const result = (await res.json()) as { note?: DeskNote }
+      if (id) {
+        hold(id, false)
+        commit(id, result.note ?? null)
+        void refresh()
+      }
       setDraft(null)
       setRemoveVersion("")
       finish?.()
     } catch (e) {
+      setExpanded(true)
       setError(e instanceof Error ? e.message : "เชื่อมต่อไม่สำเร็จ")
     } finally {
+      setPreview(null)
+      setRemoving(false)
       lock.current = false
       setBusy(false)
     }
@@ -71,6 +99,7 @@ function NoteCard({
 
   function startEdit() {
     if (!note) return
+    hold(note.id, true)
     setError("")
     setDraft({
       id: note.id,
@@ -85,9 +114,11 @@ function NoteCard({
       void mutate({ ...draft, title: draft.title.trim(), action: "save" })
   }
 
+  if (removing) return null
+  const shown = preview ?? note
   return (
     <article className={s.card}>
-      {!newId && (
+      {(!newId || preview) && (
         <button
           className={s.summary}
           type="button"
@@ -95,12 +126,17 @@ function NoteCard({
           aria-controls={"note-body-" + id}
           onClick={() => setExpanded((v) => !v)}
         >
-          <strong>{note?.title}</strong>
+          <strong>{shown?.title}</strong>
+          {preview && (
+            <small className={s.pending} role="status">
+              กำลังบันทึก
+            </small>
+          )}
           <span className={s.chevron} data-open={expanded} aria-hidden="true" />
         </button>
       )}
       <div hidden={!expanded} id={"note-body-" + id} className={s.body}>
-        {draft ? (
+        {draft && !preview ? (
           <form className={s.form} onSubmit={submit}>
             <label>
               หัวข้อ
@@ -123,16 +159,23 @@ function NoteCard({
             </label>
             {stale && (
               <div className={s.conflict}>
-                <strong>ข้อมูลล่าสุด</strong>
-                <p>{note.title}</p>
-                <p>{note.text}</p>
+                <strong>
+                  {missing ? "โน้ตถูกลบจากอีกเครื่อง" : "ข้อมูลล่าสุด"}
+                </strong>
+                {!missing && <p>{note.title}</p>}
+                {!missing && <p>{note.text}</p>}
                 <button
                   type="button"
                   onClick={() =>
-                    setDraft({ ...draft, expectedUpdatedAt: note.updatedAt })
+                    setDraft({
+                      ...draft,
+                      expectedUpdatedAt: missing ? null : note.updatedAt,
+                    })
                   }
                 >
-                  ใช้ฉบับที่กำลังแก้ต่อ
+                  {missing
+                    ? "เก็บฉบับนี้เป็นโน้ตใหม่"
+                    : "ใช้ฉบับที่กำลังแก้ต่อ"}
                 </button>
               </div>
             )}
@@ -149,6 +192,10 @@ function NoteCard({
                 onClick={() => {
                   setError("")
                   setDraft(null)
+                  if (id) {
+                    hold(id, false)
+                    if (missing) commit(id, null)
+                  }
                   finish?.()
                 }}
               >
@@ -157,10 +204,10 @@ function NoteCard({
             </div>
           </form>
         ) : (
-          note && (
+          shown && (
             <>
-              <p className={s.copy}>{note.text || "ยังไม่มีข้อความ"}</p>
-              {removeVersion ? (
+              <p className={s.copy}>{shown.text || "ยังไม่มีข้อความ"}</p>
+              {preview ? null : removeVersion ? (
                 <div className={s.confirm}>
                   <span>ลบโน้ตนี้?</span>
                   <button
@@ -175,7 +222,16 @@ function NoteCard({
                   >
                     ยืนยันลบ
                   </button>
-                  <button disabled={busy} onClick={() => setRemoveVersion("")}>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      setRemoveVersion("")
+                      if (id) {
+                        hold(id, false)
+                        if (missing) commit(id, null)
+                      }
+                    }}
+                  >
                     ยกเลิก
                   </button>
                 </div>
@@ -185,7 +241,10 @@ function NoteCard({
                   <button
                     onClick={() => {
                       setError("")
-                      setRemoveVersion(note.updatedAt)
+                      if (note) {
+                        hold(note.id, true)
+                        setRemoveVersion(note.updatedAt)
+                      }
                     }}
                   >
                     ลบ
@@ -198,6 +257,16 @@ function NoteCard({
         {error && (
           <p role="alert" className={s.error}>
             {error}
+            {missing && !draft && id && (
+              <button
+                onClick={() => {
+                  hold(id, false)
+                  commit(id, null)
+                }}
+              >
+                ปิด
+              </button>
+            )}
           </p>
         )}
       </div>
@@ -210,7 +279,28 @@ export default function DeskNotes() {
   const [newId, setNewId] = useState("")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [lastCreated, setLastCreated] = useState("")
   const seq = useRef(0)
+  const pinned = useRef(new Set<string>())
+  const [missing, setMissing] = useState(new Set<string>())
+  function hold(id: string, pin: boolean) {
+    if (pin) pinned.current.add(id)
+    else pinned.current.delete(id)
+  }
+  function commit(id: string, saved: DeskNote | null) {
+    if (saved && id === newId) setLastCreated(id)
+    seq.current++
+    setMissing((prev) => {
+      const copy = new Set(prev)
+      copy.delete(id)
+      return copy
+    })
+    setNotes((prev) =>
+      [...(saved ? [saved] : []), ...prev.filter((n) => n.id !== id)].sort(
+        (a, b) => b.createdAt.localeCompare(a.createdAt),
+      ),
+    )
+  }
   const refresh = useCallback(async () => {
     if (document.hidden) return
     const ticket = ++seq.current
@@ -219,7 +309,15 @@ export default function DeskNotes() {
       if (!res.ok) throw Error()
       const data: { notes: DeskNote[] } = await res.json()
       if (ticket === seq.current) {
-        setNotes(data.notes)
+        const received = new Set(data.notes.map((n) => n.id))
+        const deleted = new Set(
+          [...pinned.current].filter((id) => !received.has(id)),
+        )
+        setMissing(deleted)
+        setNotes((prev) => [
+          ...data.notes,
+          ...prev.filter((n) => deleted.has(n.id)),
+        ])
         setError(false)
       }
     } catch {
@@ -270,14 +368,28 @@ export default function DeskNotes() {
         <NoteCard
           key={newId}
           newId={newId}
+          note={notes.find((n) => n.id === newId)}
+          hold={hold}
+          commit={commit}
           refresh={refresh}
-          finish={() => setNewId("")}
+          finish={() => {
+            hold(newId, false)
+            setNewId("")
+          }}
         />
       )}
       {notes
         .filter((note) => note.id !== newId)
         .map((note) => (
-          <NoteCard key={note.id} note={note} refresh={refresh} />
+          <NoteCard
+            key={note.id}
+            note={note}
+            refresh={refresh}
+            hold={hold}
+            commit={commit}
+            missing={missing.has(note.id)}
+            initiallyExpanded={lastCreated === note.id}
+          />
         ))}
       {error && (
         <p className={s.error} role="alert">

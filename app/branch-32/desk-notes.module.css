@@ -169,3 +169,4 @@
 :global([data-branch-theme=light]) .form :is(input,textarea) {color:var(--text);background:#fffdf6;border-color:#bdae91}
 :global([data-branch-theme=light]) :is(.confirm,.error,.conflict){color:#853d26}
 @media(max-width:759px){.panel{margin-top:0}}
+.pending {margin-left:auto;color:var(--muted);font-size:calc(10px * var(--desk-scale,1));font-weight:400;white-space:nowrap}

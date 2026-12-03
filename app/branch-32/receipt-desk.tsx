@@ -10,6 +10,7 @@ import {
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import {
+  defaultReceiptReceiver,
   receiptKinds,
   type ReceiptKind,
   type Receipt,
@@ -126,6 +127,7 @@ async function request<T>(
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20000) : undefined,
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw Error(data.error || "เชื่อมต่อไม่สำเร็จ กรุณาลองอีกครั้ง")
@@ -212,19 +214,43 @@ const statusText = {
   done: "อ่านภาพแล้ว",
   failed: "อ่านภาพไม่สำเร็จ",
 }
+type PhotoUpload = {
+  file: File
+  asset?: { imageId: string; signature: string; version: number }
+}
+
 function Photo({
   receipt,
   update,
+  ensureCreated,
+  reportPending,
 }: {
   receipt: Receipt
   update: (r: Receipt) => void
+  ensureCreated: (id: string) => Promise<void>
+  reportPending: (id: string, pending: boolean) => void
 }) {
   const camera = useRef<HTMLInputElement>(null),
-    picker = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false),
+    picker = useRef<HTMLInputElement>(null),
+    confirmedImage = useRef<HTMLImageElement>(null)
+  const [phase, setPhase] = useState<"uploading" | "reading" | null>(null),
     [error, setError] = useState(""),
     [drag, setDrag] = useState(false)
+  const [preview, setPreview] = useState<{ url: string; attached?: string } | null>(null)
+  const pendingUpload = useRef<PhotoUpload | null>(null)
   const locking = useRef(false)
+  const busy = phase !== null
+  const previewUrl = preview?.url
+
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
+  useEffect(() => {
+    const img = confirmedImage.current
+    if (preview?.attached === receipt.imageId && img?.complete && img.naturalWidth) setPreview(null)
+  }, [preview?.attached, receipt.imageId])
+
   async function read(imageId: string) {
     const endpoint = api + "/ocr"
     const payload = { id: receipt.id, imageId }
@@ -260,44 +286,53 @@ function Photo({
       throw Error("อ่านภาพไม่สำเร็จ ลองถ่ายใหม่หรือพิมพ์ข้อความจากบิลได้เลย")
     }
   }
-  async function upload(file?: File) {
+  function choosePhoto(file?: File) {
     if (!file || locking.current) return
-    setError("")
     if (file.size > 15 * 1024 * 1024) {
       setError("กรุณาเลือกภาพขนาดไม่เกิน 15 MB")
       return
     }
+    pendingUpload.current = { file }
+    setPreview({ url: URL.createObjectURL(file) })
+    reportPending(receipt.id, true)
+    void upload()
+  }
+  async function upload() {
+    const prepared = pendingUpload.current
+    if (!prepared || locking.current) return
     locking.current = true
-    setBusy(true)
+    setError("")
+    setPhase("uploading")
     try {
-      const { uploadUrl, params } = await request<{
-        uploadUrl: string
-        params: Record<string, string>
-      }>(api + "/photo", "POST", { id: receipt.id })
-      const form = new FormData()
-      Object.entries(params).forEach(([key, value]) =>
-        form.append(key, String(value)),
-      )
-      form.append("file", file)
-      const res = await fetch(uploadUrl, { method: "POST", body: form })
-      if (!res.ok) throw Error("อัปโหลดภาพไม่สำเร็จ กรุณาเลือกไฟล์ภาพอีกครั้ง")
-      const image = await res.json()
+      await ensureCreated(receipt.id)
+      if (!prepared.asset) {
+        const { uploadUrl, params } = await request<{
+          uploadUrl: string
+          params: Record<string, string>
+        }>(api + "/photo", "POST", { id: receipt.id })
+        const form = new FormData()
+        Object.entries(params).forEach(([key, value]) => form.append(key, String(value)))
+        form.append("file", prepared.file)
+        const res = await fetch(uploadUrl, { method: "POST", body: form })
+        if (!res.ok) throw Error("อัปโหลดภาพไม่สำเร็จ")
+        const image = await res.json()
+        prepared.asset = { imageId: image.public_id, signature: image.signature, version: image.version }
+      }
       const { receipt: next } = await request<{ receipt: Receipt }>(
         api + "/photo",
         "PATCH",
-        {
-          id: receipt.id,
-          imageId: image.public_id,
-          signature: image.signature,
-          version: image.version,
-        },
+        { id: receipt.id, ...prepared.asset },
       )
+      pendingUpload.current = null
+      reportPending(receipt.id, false)
+      setPreview((current) => current && { ...current, attached: next.imageId })
       update(next)
+      setPhase("reading")
       await read(next.imageId)
     } catch (e) {
       setError(message(e))
     } finally {
-      setBusy(false)
+      setPhase(null)
       locking.current = false
     }
   }
@@ -305,13 +340,13 @@ function Photo({
     if (locking.current) return
     locking.current = true
     setError("")
-    setBusy(true)
+    setPhase("reading")
     try {
       await read(receipt.imageId)
     } catch (e) {
       setError(message(e))
     } finally {
-      setBusy(false)
+      setPhase(null)
       locking.current = false
     }
   }
@@ -335,12 +370,29 @@ function Photo({
         onDrop={(e) => {
           e.preventDefault()
           setDrag(false)
-          void upload(e.dataTransfer.files[0])
+          choosePhoto(e.dataTransfer.files[0])
         }}
       >
-        {receipt.imageId ? (
-          <a href={url} target="_blank" rel="noreferrer">
-            <img alt="เปิดภาพบิลขนาดเต็ม" src={url} />
+        {receipt.imageId || preview ? (
+          <a href={preview?.url || url} target="_blank" rel="noreferrer">
+            {receipt.imageId && (
+              <img
+                ref={confirmedImage}
+                alt={preview ? "" : "เปิดภาพบิลขนาดเต็ม"}
+                src={url}
+                onLoad={() => {
+                  if (preview?.attached === receipt.imageId) setPreview(null)
+                }}
+              />
+            )}
+            {preview && (
+              <img
+                className={receipt.imageId ? s.localPreview : undefined}
+                alt="เปิดตัวอย่างภาพบิล"
+                src={preview.url}
+                onError={() => setPreview(null)}
+              />
+            )}
           </a>
         ) : (
           <button
@@ -369,7 +421,7 @@ function Photo({
         accept="image/*"
         capture="environment"
         onChange={(e) => {
-          void upload(e.target.files?.[0])
+          choosePhoto(e.target.files?.[0])
           e.target.value = ""
         }}
       />
@@ -379,20 +431,32 @@ function Photo({
         hidden
         accept="image/*,.heic,.heif,.tif,.tiff"
         onChange={(e) => {
-          void upload(e.target.files?.[0])
+          choosePhoto(e.target.files?.[0])
           e.target.value = ""
         }}
       />
       {(busy || receipt.ocrStatus === "reading") && (
-        <small role="status">กำลังประมวลผลภาพ…</small>
+        <small role="status">{phase === "uploading" ? "กำลังซิงก์ภาพ…" : "กำลังอ่านภาพ…"}</small>
       )}
       {error && (
         <p role="alert" className={s.error}>
           {error}
         </p>
       )}
+      {!busy && pendingUpload.current && (
+        <div className={s.tools}>
+          <button onClick={upload}>ลองอัปโหลดอีกครั้ง</button>
+          <button onClick={() => {
+            pendingUpload.current = null
+            reportPending(receipt.id, false)
+            setPreview(null)
+            setError("")
+          }}>ยกเลิกภาพนี้</button>
+        </div>
+      )}
       {receipt.imageId &&
         !busy &&
+        !pendingUpload.current &&
         (error ||
           receipt.ocrStatus === "failed" ||
           receipt.ocrStatus === "idle" ||
@@ -407,13 +471,17 @@ function Photo({
 function Editor({
   receipt,
   update,
-  dirty,
+  reportDraft,
+  reportPhotoPending,
+  ensureCreated,
   changeKind,
 }: {
   receipt: Receipt
   update: (r: Receipt) => void
   changeKind: () => void
-  dirty: (id: string, value: boolean) => void
+  reportDraft: (id: string, draft: Partial<ReceiptFields>) => void
+  reportPhotoPending: (id: string, pending: boolean) => void
+  ensureCreated: (id: string) => Promise<void>
 }) {
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
   const pending = useRef<Partial<ReceiptFields>>({})
@@ -422,6 +490,11 @@ function Editor({
   const [state, setState] = useState(""),
     [error, setError] = useState("")
   useEffect(() => () => clearTimeout(timer.current), [])
+  function publishDraft() {
+    const snapshot = { ...pending.current }
+    setDraft(snapshot)
+    reportDraft(receipt.id, snapshot)
+  }
   async function flush() {
     clearTimeout(timer.current)
     if (saving.current || !Object.keys(pending.current).length) return
@@ -430,6 +503,7 @@ function Editor({
     setError("")
     const sent = { ...pending.current }
     try {
+      await ensureCreated(receipt.id)
       const { receipt: next } = await request<{ receipt: Receipt }>(
         api,
         "PATCH",
@@ -439,9 +513,8 @@ function Editor({
       for (const key of Object.keys(sent) as (keyof ReceiptFields)[]) {
         if (pending.current[key] === sent[key]) delete pending.current[key]
       }
-      setDraft({ ...pending.current })
+      publishDraft()
       if (!Object.keys(pending.current).length) {
-        dirty(receipt.id, false)
         setState("บันทึกแล้ว")
       }
       saving.current = false
@@ -454,8 +527,7 @@ function Editor({
   }
   function edit(key: keyof ReceiptFields, value: string) {
     pending.current[key] = value
-    setDraft({ ...pending.current })
-    dirty(receipt.id, true)
+    publishDraft()
     setState("รอบันทึก")
     setError("")
     clearTimeout(timer.current)
@@ -466,7 +538,12 @@ function Editor({
     receipt.kind === "supplier" ? "ชื่อซัพพลายเออร์" : "ชื่อลูกค้า"
   return (
     <div className={s.editor}>
-      <Photo receipt={receipt} update={update} />
+      <Photo
+        receipt={receipt}
+        update={update}
+        ensureCreated={ensureCreated}
+        reportPending={reportPhotoPending}
+      />
       <div className={s.fields}>
         <button className={s.kindEdit} type="button" onClick={changeKind}>
           เปลี่ยนประเภทบิล
@@ -553,6 +630,17 @@ function merge(current: Receipt[], incoming: Receipt[]) {
     b.createdAt.localeCompare(a.createdAt),
   )
 }
+
+type PendingWrite = { error?: string }
+type PendingKind = PendingWrite & { kind: ReceiptKind }
+
+function withoutKey<T>(record: Record<string, T>, key: string) {
+  if (!(key in record)) return record
+  const copy = { ...record }
+  delete copy[key]
+  return copy
+}
+
 function Workspace({ userName }: { userName: string }) {
   const router = useRouter()
   const [rows, setRows] = useState<Receipt[]>([]),
@@ -560,16 +648,18 @@ function Workspace({ userName }: { userName: string }) {
     [visited, setVisited] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
-    [syncError, setSyncError] = useState(false),
-    [creating, setCreating] = useState(false)
+    [syncError, setSyncError] = useState(false)
+  const [creation, setCreation] = useState<Record<string, PendingWrite>>({})
+  const [kindChanges, setKindChanges] = useState<Record<string, PendingKind>>({})
+  const [drafts, setDrafts] = useState<Record<string, Partial<ReceiptFields>>>({})
   const [signingOut, setSigningOut] = useState(false),
     [refresh, setRefresh] = useState(0)
   const chooser = useRef<HTMLDialogElement>(null)
   const [kindTarget, setKindTarget] = useState<Receipt | null>(null)
-  const [kindError, setKindError] = useState("")
-  const createId = useRef<Partial<Record<ReceiptKind, string>>>({}),
-    creatingRef = useRef(false),
-    unsaved = useRef(new Set<string>())
+  const unconfirmed = useRef(new Map<string, ReceiptKind>())
+  const createJobs = useRef(new Map<string, Promise<void>>())
+  const kindJobs = useRef(new Map<string, Promise<void>>())
+  const unsaved = useRef(new Set<string>())
   useEffect(() => {
     let active = true,
       running = false,
@@ -666,39 +756,85 @@ function Workspace({ userName }: { userName: string }) {
   }
   function chooseKind(receipt: Receipt) {
     setKindTarget(receipt)
-    setKindError("")
     chooser.current?.showModal()
   }
-  async function add(kind: ReceiptKind, target: Receipt | null = null) {
-    if (creatingRef.current) return
-    creatingRef.current = true
-    setCreating(true)
+  function markUnsaved(key: string, value: boolean) {
+    if (value) unsaved.current.add(key)
+    else unsaved.current.delete(key)
+  }
+  function reportDraft(id: string, fields: Partial<ReceiptFields>) {
+    const hasFields = Object.keys(fields).length > 0
+    markUnsaved("fields:" + id, hasFields)
+    setDrafts((prev) => hasFields ? { ...prev, [id]: fields } : withoutKey(prev, id))
+  }
+  function openReceipt(id: string) {
+    setVisited((prev) => new Set(prev).add(id))
+    setOpen(id)
+    requestAnimationFrame(() => document.getElementById("summary-" + id)?.focus())
+  }
+  function ensureCreated(id: string): Promise<void> {
+    const kind = unconfirmed.current.get(id)
+    if (!kind) return Promise.resolve()
+    const active = createJobs.current.get(id)
+    if (active) return active
+    setCreation((prev) => ({ ...prev, [id]: {} }))
+    const job = request<{ receipt: Receipt }>(api, "POST", { id, kind })
+      .then(({ receipt }) => {
+        update(receipt)
+        unconfirmed.current.delete(id)
+        markUnsaved("create:" + id, false)
+        setCreation((prev) => withoutKey(prev, id))
+      })
+      .catch((e) => {
+        setCreation((prev) => ({ ...prev, [id]: { error: message(e) } }))
+        throw e
+      })
+      .finally(() => createJobs.current.delete(id))
+      .then(() => undefined)
+    createJobs.current.set(id, job)
+    return job
+  }
+  function add(kind: ReceiptKind) {
+    const id = crypto.randomUUID()
+    unconfirmed.current.set(id, kind)
+    markUnsaved("create:" + id, true)
     setError("")
-    try {
-      const result = target
-        ? await request<{ receipt: Receipt }>(api, "PATCH", {
-            id: target.id,
-            kind,
-          })
-        : await request<{ receipt: Receipt }>(api, "POST", {
-            id: (createId.current[kind] ||= crypto.randomUUID()),
-            kind,
-          })
-      const receipt = result.receipt
-      if (!target) delete createId.current[kind]
-      chooser.current?.close()
-      update(receipt)
-      setVisited((prev) => new Set(prev).add(receipt.id))
-      setOpen(receipt.id)
-      requestAnimationFrame(() =>
-        document.getElementById("summary-" + receipt.id)?.focus(),
-      )
-    } catch (e) {
-      if (target) setKindError(message(e))
-      else setError(message(e))
-    } finally {
-      creatingRef.current = false
-      setCreating(false)
+    update({
+      id, kind, date: "", customer: "", receiver: defaultReceiptReceiver, text: "",
+      notes: "", imageId: "", ocrStatus: "idle", createdAt: new Date().toISOString(), updatedAt: "",
+    })
+    openReceipt(id)
+    void ensureCreated(id).catch(() => {})
+  }
+  function changeKind(id: string, kind: ReceiptKind) {
+    markUnsaved("kind:" + id, true)
+    setKindChanges((prev) => ({ ...prev, [id]: { kind } }))
+    const earlier = kindJobs.current.get(id) ?? Promise.resolve()
+    const job: Promise<void> = earlier.then(async () => {
+      try {
+        await ensureCreated(id)
+        const { receipt } = await request<{ receipt: Receipt }>(api, "PATCH", { id, kind })
+        update(receipt)
+        if (kindJobs.current.get(id) === job) {
+          markUnsaved("kind:" + id, false)
+          setKindChanges((prev) => withoutKey(prev, id))
+        }
+      } catch (e) {
+        if (kindJobs.current.get(id) === job) {
+          setKindChanges((prev) => ({ ...prev, [id]: { kind, error: message(e) } }))
+        }
+      } finally {
+        if (kindJobs.current.get(id) === job) kindJobs.current.delete(id)
+      }
+    })
+    kindJobs.current.set(id, job)
+  }
+  function selectKind(kind: ReceiptKind) {
+    if (!kindTarget) return
+    chooser.current?.close()
+    openReceipt(kindTarget.id)
+    if (kindTarget.kind !== kind || kindChanges[kindTarget.id]?.error) {
+      changeKind(kindTarget.id, kind)
     }
   }
   async function logout() {
@@ -739,9 +875,9 @@ function Workspace({ userName }: { userName: string }) {
             โต๊ะรับบิล<span>.</span>
           </h1>
           <p>ถ่ายภาพบิล อ่านข้อความ และจัดเก็บบิลของร้าน</p>
-          <div className={s.createActions} aria-label="สร้างบิลใหม่" aria-busy={creating}>
-            <button className={s.primary} onClick={() => add("cash")} disabled={creating}><Icon name="plus"/>บิลร้าน32</button>
-            <button className={s.secondaryCreate} onClick={() => add("supplier")} disabled={creating}><Icon name="plus"/>ใบวางบิล</button>
+          <div className={s.createActions} aria-label="สร้างบิลใหม่">
+            <button className={s.primary} onClick={() => add("cash")}><Icon name="plus"/>บิลร้าน32</button>
+            <button className={s.secondaryCreate} onClick={() => add("supplier")}><Icon name="plus"/>ใบวางบิล</button>
           </div>
         </div>
         <Image src={catDeskHero} alt="" loading="eager" unoptimized className={s.heroArt} />
@@ -755,9 +891,6 @@ function Workspace({ userName }: { userName: string }) {
         ref={chooser}
         className={s.kindDialog}
         aria-labelledby="kind-title"
-        onCancel={(e) => {
-          if (creatingRef.current) e.preventDefault()
-        }}
       >
         <h2 id="kind-title">เลือกประเภทบิล</h2>
         {(["cash", "supplier"] as const).map((kind) => (
@@ -765,8 +898,7 @@ function Workspace({ userName }: { userName: string }) {
             key={kind}
             className={s.kindOption}
             type="button"
-            disabled={creating}
-            onClick={() => { if (kindTarget) void add(kind, kindTarget) }}
+            onClick={() => selectKind(kind)}
           >
             <span className={s.cardIcon}>
               <Icon name={kind === "cash" ? "paper" : "upload"} />
@@ -782,16 +914,9 @@ function Workspace({ userName }: { userName: string }) {
             <Icon name="arrow" />
           </button>
         ))}
-        {kindError && (
-          <p role="alert" className={s.error}>
-            {kindError}
-          </p>
-        )}
         <div className={s.kindFooter}>
-          <small role="status">{creating ? "กำลังบันทึก…" : ""}</small>
           <button
             type="button"
-            disabled={creating}
             onClick={() => chooser.current?.close()}
           >
             ยกเลิก
@@ -839,6 +964,11 @@ function Workspace({ userName }: { userName: string }) {
         )}
         {rows.map((r) => {
           const expanded = open === r.id
+          const creating = creation[r.id]
+          const kindChange = kindChanges[r.id]
+          const visible = kindChange ? { ...r, kind: kindChange.kind } : r
+          const summary = { ...visible, ...drafts[r.id] }
+          const writeError = creating?.error || kindChange?.error
           return (
             <article className={s.card} key={r.id} data-open={expanded}>
               <button
@@ -846,33 +976,33 @@ function Workspace({ userName }: { userName: string }) {
                 className={s.cardHead}
                 aria-expanded={expanded}
                 aria-controls={"receipt-" + r.id}
-                onClick={() => (r.kind ? toggle(r.id) : chooseKind(r))}
+                onClick={() => (visible.kind ? toggle(r.id) : chooseKind(visible))}
               >
                 <span className={s.cardIcon}>
                   <Icon name="paper" />
                 </span>
                 <span className={s.cardName}>
                   <strong>
-                    {r.customer ||
-                      (r.kind ? receiptKinds[r.kind] : "บิลยังไม่ระบุประเภท")}
+                    {summary.customer ||
+                      (summary.kind ? receiptKinds[summary.kind] : "บิลยังไม่ระบุประเภท")}
                   </strong>
-                  {r.customer && (
+                  {summary.customer && (
                     <small className={s.kindLabel}>
-                      {r.kind ? receiptKinds[r.kind] : "ยังไม่ระบุประเภท"}
+                      {summary.kind ? receiptKinds[summary.kind] : "ยังไม่ระบุประเภท"}
                     </small>
                   )}
                   <small>
-                    {r.date
-                      ? new Date(r.date + "T12:00:00").toLocaleDateString(
+                    {summary.date
+                      ? new Date(summary.date + "T12:00:00").toLocaleDateString(
                           "th-TH",
                           { day: "numeric", month: "short", year: "numeric" },
                         )
                       : "ยังไม่ระบุวันที่"}{" "}
-                    · ผู้เซ็นรับ {r.receiver || "—"}
+                    · ผู้เซ็นรับ {summary.receiver || "—"}
                   </small>
                 </span>
-                <span className={s.status} data-state={r.ocrStatus}>
-                  {statusText[r.ocrStatus]}
+                <span className={s.status} data-state={writeError ? "failed" : creating || kindChange ? "reading" : r.ocrStatus}>
+                  {writeError ? "รอซิงก์" : creating || kindChange ? "กำลังซิงก์" : statusText[r.ocrStatus]}
                 </span>
                 <span className={s.chev}>
                   <Icon name="down" />
@@ -885,15 +1015,35 @@ function Workspace({ userName }: { userName: string }) {
                 inert={!expanded}
               >
                 <div>
+                  {writeError && (
+                    <p role="alert" className={s.writeError}>
+                      {writeError}{" "}
+                      <button
+                        className={s.link}
+                        onClick={() => {
+                          if (creating?.error) void ensureCreated(r.id).catch(() => {})
+                          else if (kindChange?.error) changeKind(r.id, kindChange.kind)
+                        }}
+                      >ลองซิงก์อีกครั้ง</button>
+                      {!creating && kindChange?.error && (
+                        <button
+                          className={s.link}
+                          onClick={() => {
+                            markUnsaved("kind:" + r.id, false)
+                            setKindChanges((prev) => withoutKey(prev, r.id))
+                          }}
+                        >ใช้ประเภทเดิม</button>
+                      )}
+                    </p>
+                  )}
                   {visited.has(r.id) && (
                     <Editor
-                      receipt={r}
-                      changeKind={() => chooseKind(r)}
+                      receipt={visible}
+                      changeKind={() => chooseKind(visible)}
                       update={update}
-                      dirty={(id, value) => {
-                        if (value) unsaved.current.add(id)
-                        else unsaved.current.delete(id)
-                      }}
+                      reportDraft={reportDraft}
+                      reportPhotoPending={(id, pending) => markUnsaved("photo:" + id, pending)}
+                      ensureCreated={ensureCreated}
                     />
                   )}
                 </div>

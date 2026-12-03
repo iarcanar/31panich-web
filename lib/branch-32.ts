@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { EventEmitter } from "node:events"
 import { getSessionUser } from "@/lib/auth"
 import { redis } from "@/lib/blob-store"
-import { receiptKinds, type Receipt, type ReceiptKind } from "./branch-32-types"
+import { defaultReceiptReceiver, receiptKinds, type Receipt, type ReceiptKind } from "./branch-32-types"
 
 export const receiptKey = "branch-32:receipts:v1"
 export const receiptChannel = "branch-32:receipts:change"
@@ -139,7 +139,7 @@ export async function changeReceipt(
     const updatedAt = new Date(Math.max(Date.now(), current ? Date.parse(current.updatedAt) + 1 : 0)).toISOString()
     const revision = randomUUID()
     const defaults: Receipt = {
-      id, kind: null, date: "", customer: "", receiver: "TEE", text: "", notes: "", imageId: "",
+      id, kind: null, date: "", customer: "", receiver: defaultReceiptReceiver, text: "", notes: "", imageId: "",
       createdAt: updatedAt, updatedAt, ocrStatus: "idle",
     }
     const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }

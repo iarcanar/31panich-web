@@ -26,6 +26,27 @@ type Control = { action: "check"; id: string; done: boolean; day: string }
   | ({ action: "saveNote" } & Note & NoteDetail)
   | { action: "removeNote"; id: string }
 
+function preview(state: OpeningState, control: Control): OpeningState {
+  switch (control.action) {
+    case "check":
+      return control.day !== state.day ? state : {...state, items:state.items.map(row=>row.id===control.id?{...row,done:control.done}:row)}
+    case "saveItem": {
+      const exists=state.items.some(row=>row.id===control.id)
+      return {...state,items:exists?state.items.map(row=>row.id===control.id?{...row,label:control.label}:row):[...state.items,{id:control.id,label:control.label,done:false}]}
+    }
+    case "removeItem": return {...state,items:state.items.filter(row=>row.id!==control.id)}
+    case "reorderItems": {
+      const positions=new Map(control.ids.map((id,index)=>[id,index]))
+      return {...state,items:[...state.items].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity))}
+    }
+    case "saveNote": {
+      const meta={id:control.id,title:control.title,color:control.color}
+      return {...state,notes:state.notes.some(row=>row.id===control.id)?state.notes.map(row=>row.id===control.id?meta:row):[...state.notes,meta]}
+    }
+    case "removeNote": return {...state,notes:state.notes.filter(row=>row.id!==control.id)}
+  }
+}
+
 async function request<T>(method: "GET" | "PATCH" | "POST", body?: Control | { id: string }, signal?: AbortSignal) {
   const response = await fetch(endpoint, {
     method,
@@ -68,7 +89,7 @@ function ItemEditor({ item, mutate, close, locked }: { item: Pick<Item, "id" | "
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const label = String(form.get("label") || "").trim()
-    if (label && await mutate({ action: "saveItem", id: item.id, label })) close()
+    if (label) { void mutate({ action: "saveItem", id: item.id, label }); close() }
   }
   return (
     <form className={s.form} onSubmit={save}>
@@ -84,7 +105,7 @@ function ItemEditor({ item, mutate, close, locked }: { item: Pick<Item, "id" | "
             type="button" className={s.remove} disabled={locked}
             onClick={async () => {
               if (!confirmRemove) setConfirmRemove(true)
-              else if (await mutate({ action: "removeItem", id: item.id })) close()
+              else {void mutate({ action: "removeItem", id: item.id }); close()}
             }}
           >{confirmRemove ? "ยืนยันลบ" : "ลบ"}</button>
         )}
@@ -150,7 +171,9 @@ export default function OpeningPanel() {
   const [item, setItem] = useState<Pick<Item, "id" | "label"> | null>(null)
   const [note, setNote] = useState<(Note & NoteDetail) | null>(null)
   const [revealed, setRevealed] = useState<{ id: string; loading: boolean; detail?: NoteDetail } | null>(null)
-  const [orderPreview, setOrderPreview] = useState<string[] | null>(null)
+  const confirmed = useRef<OpeningState | null>(null)
+  const queue = useRef<{control:Control; finish:(ok:boolean)=>void}[]>([])
+  const retryControl = useRef<Exclude<Control,{action:"saveNote"}>|null>(null)
   const [dropHint, setDropHint] = useState<{ id: string; before?: string | null } | null>(null)
   const updating = useRef(false)
   const reloadQueued = useRef(false)
@@ -179,6 +202,7 @@ export default function OpeningPanel() {
     try {
       const state = await request<OpeningState>("GET", undefined, controller.signal)
       if (controller.signal.aborted) return
+      confirmed.current = state
       setData(state)
     } catch (issue) {
       if (!controller.signal.aborted) setError(issue instanceof Error ? issue.message : "โหลดแผงเปิดร้านไม่สำเร็จ")
@@ -228,33 +252,57 @@ export default function OpeningPanel() {
     return () => clearTimeout(timer)
   }, [data, load])
 
-  async function mutate(control: Control) {
-    if (updating.current) return false
+  function publish() {
+    if (confirmed.current) setData(queue.current.reduce((state,entry)=>preview(state,entry.control),confirmed.current))
+  }
+
+  async function drain() {
+    if (updating.current) return
     updating.current = true
-    loaded.current?.abort()
     setBusy(true)
-    setError("")
-    try {
-      setData(await request<OpeningState>("PATCH", control))
-      return true
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : "บันทึกไม่สำเร็จ")
-      if (control.action === "check" || control.action === "reorderItems") reloadQueued.current = true
-      return false
-    } finally {
-      updating.current = false
-      setBusy(false)
-      if (reloadQueued.current) {
-        reloadQueued.current = false
-        void load()
+    while (queue.current.length) {
+      const entry=queue.current[0]
+      let ok=false
+      try {
+        confirmed.current=await request<OpeningState>("PATCH",entry.control)
+        ok=true
+      } catch(issue) {
+        reloadQueued.current=true
+        const newer=queue.current.slice(1).some(({control})=>
+          control.action===entry.control.action && ("id" in control && "id" in entry.control ? control.id===entry.control.id : true))
+        if(!newer) {
+          retryControl.current=entry.control.action==="saveNote"?null:entry.control
+          setError(issue instanceof Error?issue.message:"บันทึกไม่สำเร็จ")
+        }
       }
+      queue.current.shift()
+      publish()
+      entry.finish(ok)
     }
+    updating.current=false
+    setBusy(false)
+    if(reloadQueued.current){reloadQueued.current=false;void load()}
+  }
+
+  function mutate(control: Control): Promise<boolean> {
+    loaded.current?.abort()
+    retryControl.current=null
+    setError("")
+    return new Promise(resolve=>{
+      const last = queue.current.at(-1)
+      if (queue.current.length > 1 && control.action === "check" && last?.control.action === "check"
+        && control.day === last.control.day && control.id === last.control.id) {
+        queue.current.pop()
+        last.finish(true)
+      }
+      queue.current.push({control,finish:resolve})
+      publish()
+      void drain()
+    })
   }
 
   async function saveTaskOrder(ids: string[], focusId?: string) {
-    setOrderPreview(ids)
     await mutate({ action: "reorderItems", ids })
-    setOrderPreview(null)
     if (focusId && document.activeElement === document.body) {
       document.getElementById("opening-grip-" + focusId)?.focus({ preventScroll: true })
     }
@@ -286,7 +334,7 @@ export default function OpeningPanel() {
   }
 
   function startTaskDrag(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
-    if (event.button !== 0 || updating.current || taskDrag.current) return
+    if (event.button !== 0 || taskDrag.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
     taskDrag.current = { id, pointerId: event.pointerId, y: event.clientY, frame: 0 }
     setDropHint({ id })
@@ -318,7 +366,7 @@ export default function OpeningPanel() {
 
   function moveTaskByKey(event: ReactKeyboardEvent<HTMLButtonElement>, id: string) {
     const offset = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0
-    if (!offset || !data || updating.current || taskDrag.current) return
+    if (!offset || !data || taskDrag.current) return
     event.preventDefault()
     const ids = data.items.map(entry => entry.id)
     const position = ids.indexOf(id)
@@ -330,6 +378,7 @@ export default function OpeningPanel() {
   }
 
   async function showNote(id: string) {
+    if(queue.current.some(({control})=>control.action==="saveNote")) return
     const alreadyOpen = revealed?.id === id
     hideNotes()
     if (alreadyOpen) return
@@ -354,11 +403,7 @@ export default function OpeningPanel() {
 
   const total = data?.items.length ?? 0
   const done = data?.items.filter((entry) => entry.done).length ?? 0
-  const currentItems = data?.items ?? []
-  const positions = new Map(orderPreview?.map((id, index) => [id, index]))
-  const items = orderPreview
-    ? [...currentItems].sort((a, b) => (positions.get(a.id) ?? total) - (positions.get(b.id) ?? total))
-    : currentItems
+  const items = data?.items ?? []
   const dropLast = dropHint?.before === null && items.findLast(entry => entry.id !== dropHint.id)?.id
 
   return (
@@ -371,7 +416,7 @@ export default function OpeningPanel() {
             <small>{data?.day ? dayFormat.format(new Date(data.day + "T12:00:00+07:00")) + " · 08:00 น." : "เปิดร้าน 08:00 น."}</small>
           </div>
           <button
-            className={s.iconButton} type="button" aria-label="เพิ่มรายการเปิดร้าน" disabled={!data || busy}
+            className={s.iconButton} type="button" aria-label="เพิ่มรายการเปิดร้าน" disabled={!data}
             onClick={() => setItem({ id: crypto.randomUUID(), label: "" })}
           ><Icon name="plus" /></button>
         </header>
@@ -380,7 +425,7 @@ export default function OpeningPanel() {
           <>
             <div className={s.progress}>
               <progress value={done} max={total || 1} aria-label="ความคืบหน้าเช็กลิสต์เปิดร้าน" />
-              <span>{done}/{total}</span>
+              <span>{done}/{total}</span>{busy && <small className={s.pending} role="status">กำลังบันทึก</small>}
             </div>
             {!data.open && <p className={s.help}>เริ่มเช็กได้เวลา 08:00 น.</p>}
             {!!total && (
@@ -400,7 +445,6 @@ export default function OpeningPanel() {
                         type="button"
                         aria-label={"จัดลำดับ " + entry.label}
                         aria-keyshortcuts="ArrowUp ArrowDown"
-                        aria-disabled={busy}
                         title="ลากเพื่อจัดลำดับ หรือใช้ปุ่มลูกศรขึ้นลง"
                         onPointerDown={event => startTaskDrag(event, entry.id)}
                         onPointerMove={moveTaskDrag}
@@ -411,12 +455,12 @@ export default function OpeningPanel() {
                       ><Icon name="grip" /></button>
                     )}
                     <label className={s.task} data-done={entry.done}>
-                      <input type="checkbox" checked={entry.done} disabled={busy || !data.open} onChange={(event) => void mutate({
+                      <input type="checkbox" checked={entry.done} disabled={!data.open} onChange={(event) => void mutate({
                         action: "check", id: entry.id, done: event.target.checked, day: data.day,
                       })} />
                       <span>{entry.label}</span>
                     </label>
-                    <button className={s.iconButton} type="button" aria-label={"แก้ไขรายการ " + entry.label} disabled={busy} onClick={() => setItem(entry)}>
+                    <button className={s.iconButton} type="button" aria-label={"แก้ไขรายการ " + entry.label} onClick={() => setItem(entry)}>
                       <Icon name="edit" />
                     </button>
                   </li>
@@ -426,7 +470,7 @@ export default function OpeningPanel() {
             {!total && <p className={s.help}>ใช้ปุ่มเพิ่มเพื่อสร้างรายการเปิดร้าน</p>}
           </>
         ) : !error && <p className={s.help} role="status">กำลังโหลด…</p>}
-        {item && <ItemEditor key={item.id} item={item} mutate={mutate} close={() => setItem(null)} locked={busy} />}
+        {item && <ItemEditor key={item.id} item={item} mutate={mutate} close={() => setItem(null)} locked={false} />}
       </section>
 
       <section ref={noteArea} className={s.card} aria-labelledby="branch-opening-notes">
@@ -492,7 +536,7 @@ export default function OpeningPanel() {
       {error && (
         <div className={s.error} role="alert">
           <Icon name="notice" />
-          <p>{error} <button type="button" onClick={() => { setError(""); void load() }}>ลองอีกครั้ง</button></p>
+          <p>{error} <button type="button" onClick={() => { const retry=retryControl.current; setError(""); if(retry)void mutate(retry); else void load() }}>ลองอีกครั้ง</button></p>
         </div>
       )}
     </aside>
