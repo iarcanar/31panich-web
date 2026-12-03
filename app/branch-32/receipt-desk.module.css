@@ -147,6 +147,18 @@
 .hero > div:first-child {
   position: relative;
   z-index: 2;
+  max-width: 65%;
+}
+.heroArt {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(48%, 450px);
+  height: 100%;
+  object-fit: contain;
+  object-position: right bottom;
+  image-rendering: pixelated;
+  pointer-events: none;
 }
 .eyebrow {
   gap: 8px;
@@ -659,15 +671,12 @@
   .hero .primary {
     margin-top: 16px;
   }
-  .hero .scanner {
-    position: absolute;
-    right: -25px;
-    top: 50%;
-    transform: translateY(-50%) scale(0.66);
-    width: 164px;
-  }
   .hero > div:first-child {
-    max-width: 66%;
+    max-width: 68%;
+  }
+  .heroArt {
+    width: 44%;
+    height: auto;
   }
   .listHead h2 {
     font-size: 18px;
@@ -712,9 +721,6 @@
 @media (max-width: 350px) {
   .account span {
     display: none;
-  }
-  .hero .scanner {
-    right: -42px;
   }
   .hero p {
     max-width: 160px;
@@ -843,12 +849,9 @@
   .hero {padding:24px;}
 }
 @media(min-width:930px) and (max-width:1160px) {
-  .hero .scanner { width:115px; transform:scale(.72); }
   .editor {grid-template-columns:1fr;}
 }
 @media(max-width:600px) {
   .createActions {margin-top:14px;gap:6px;}
   .createActions button {padding:8px 10px;}
-  .hero:has(.createActions)>div:first-child {max-width:80%;}
-  .hero:has(.createActions) .scanner {opacity:.7;right:-40px;}
 }

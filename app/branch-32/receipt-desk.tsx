@@ -18,6 +18,7 @@ import {
 import OpeningPanel from "./opening-panel"
 import DeskNotes from "./desk-notes"
 import brandMark from "./brand-mark.webp"
+import catDeskHero from "./cat-desk-hero.webp"
 import s from "./receipt-desk.module.css"
 
 const api = "/api/branch-32/receipts"
@@ -727,7 +728,7 @@ function Workspace({ userName }: { userName: string }) {
             <button className={s.secondaryCreate} onClick={() => add("supplier")} disabled={creating}><Icon name="plus"/>ใบวางบิล</button>
           </div>
         </div>
-        <Scanner />
+        <Image src={catDeskHero} alt="" loading="eager" unoptimized className={s.heroArt} />
       </section>
       {error && (
         <p className={s.error} role="alert">
