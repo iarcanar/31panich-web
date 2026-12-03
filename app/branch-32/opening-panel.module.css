@@ -263,6 +263,13 @@
   margin-top: 10px;
   padding-top: 10px;
 }
+.item > .form {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 5px 4px 5px 0;
+}
 .form label {
   display: grid;
   gap: 3px;

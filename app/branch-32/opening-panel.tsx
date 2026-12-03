@@ -438,31 +438,37 @@ export default function OpeningPanel() {
                     data-dragging={dropHint?.id === entry.id}
                     data-drop={dropHint?.before === entry.id ? "before" : dropLast === entry.id ? "after" : undefined}
                   >
-                    {total > 1 && (
-                      <button
-                        id={"opening-grip-" + entry.id}
-                        className={s.grip}
-                        type="button"
-                        aria-label={"จัดลำดับ " + entry.label}
-                        aria-keyshortcuts="ArrowUp ArrowDown"
-                        title="ลากเพื่อจัดลำดับ หรือใช้ปุ่มลูกศรขึ้นลง"
-                        onPointerDown={event => startTaskDrag(event, entry.id)}
-                        onPointerMove={moveTaskDrag}
-                        onPointerUp={event => finishTaskDrag(event, true)}
-                        onPointerCancel={event => finishTaskDrag(event, false)}
-                        onLostPointerCapture={event => finishTaskDrag(event, false)}
-                        onKeyDown={event => moveTaskByKey(event, entry.id)}
-                      ><Icon name="grip" /></button>
+                    {item?.id === entry.id ? (
+                      <ItemEditor item={item} mutate={mutate} close={() => setItem(null)} locked={false} />
+                    ) : (
+                      <>
+                        {total > 1 && (
+                          <button
+                            id={"opening-grip-" + entry.id}
+                            className={s.grip}
+                            type="button"
+                            aria-label={"จัดลำดับ " + entry.label}
+                            aria-keyshortcuts="ArrowUp ArrowDown"
+                            title="ลากเพื่อจัดลำดับ หรือใช้ปุ่มลูกศรขึ้นลง"
+                            onPointerDown={event => startTaskDrag(event, entry.id)}
+                            onPointerMove={moveTaskDrag}
+                            onPointerUp={event => finishTaskDrag(event, true)}
+                            onPointerCancel={event => finishTaskDrag(event, false)}
+                            onLostPointerCapture={event => finishTaskDrag(event, false)}
+                            onKeyDown={event => moveTaskByKey(event, entry.id)}
+                          ><Icon name="grip" /></button>
+                        )}
+                        <label className={s.task} data-done={entry.done}>
+                          <input type="checkbox" checked={entry.done} disabled={!data.open} onChange={(event) => void mutate({
+                            action: "check", id: entry.id, done: event.target.checked, day: data.day,
+                          })} />
+                          <span>{entry.label}</span>
+                        </label>
+                        <button className={s.iconButton} type="button" aria-label={"แก้ไขรายการ " + entry.label} onClick={() => setItem(entry)}>
+                          <Icon name="edit" />
+                        </button>
+                      </>
                     )}
-                    <label className={s.task} data-done={entry.done}>
-                      <input type="checkbox" checked={entry.done} disabled={!data.open} onChange={(event) => void mutate({
-                        action: "check", id: entry.id, done: event.target.checked, day: data.day,
-                      })} />
-                      <span>{entry.label}</span>
-                    </label>
-                    <button className={s.iconButton} type="button" aria-label={"แก้ไขรายการ " + entry.label} onClick={() => setItem(entry)}>
-                      <Icon name="edit" />
-                    </button>
                   </li>
                 ))}
               </ul>
@@ -470,7 +476,7 @@ export default function OpeningPanel() {
             {!total && <p className={s.help}>ใช้ปุ่มเพิ่มเพื่อสร้างรายการเปิดร้าน</p>}
           </>
         ) : !error && <p className={s.help} role="status">กำลังโหลด…</p>}
-        {item && <ItemEditor key={item.id} item={item} mutate={mutate} close={() => setItem(null)} locked={false} />}
+        {item && !item.label && <ItemEditor key={item.id} item={item} mutate={mutate} close={() => setItem(null)} locked={false} />}
       </section>
 
       <section ref={noteArea} className={s.card} aria-labelledby="branch-opening-notes">
