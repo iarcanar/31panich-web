@@ -485,6 +485,21 @@ function Editor({
             placeholder="ข้อความจะปรากฏเมื่ออ่านภาพเสร็จ หรือพิมพ์ที่นี่ได้เลย"
           />
         </label>
+        <label className={s.note}>
+          <span>โน้ต</span>
+          <span className={s.noteInput}>
+            <span aria-hidden="true">{(fields.notes || "") + "\u200b"}</span>
+            <textarea
+              rows={1}
+              maxLength={8000}
+              aria-label="โน้ต"
+              placeholder="เพิ่มโน้ต…"
+              value={fields.notes || ""}
+              onChange={(e) => edit("notes", e.target.value)}
+              onBlur={flush}
+            />
+          </span>
+        </label>
         <div className={s.save}>
           <span role="status">{state || "บันทึกอัตโนมัติ"}</span>
           <button onClick={flush} disabled={!Object.keys(draft).length}>
@@ -831,6 +846,7 @@ function Workspace({ userName }: { userName: string }) {
               <div
                 className={s.expand}
                 id={"receipt-" + r.id}
+                aria-hidden={!expanded}
                 inert={!expanded}
               >
                 <div>

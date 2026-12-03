@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   }
 }
 
-const fieldLimits = { date: 10, customer: 180, receiver: 120, text: 40000 } satisfies Record<keyof ReceiptFields, number>
+const fieldLimits = { date: 10, customer: 180, receiver: 120, text: 40000, notes: 8000 } satisfies Record<keyof ReceiptFields, number>
 
 export async function PATCH(request: Request) {
   try {

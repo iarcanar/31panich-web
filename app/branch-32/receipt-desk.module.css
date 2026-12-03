@@ -787,3 +787,35 @@
 .cardName .kindLabel {
   color: #c8c4a9;
 }
+.fields label.note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+.note:focus-within { border-bottom-color: var(--gold); }
+.noteInput { display: grid; min-width: 0; }
+.noteInput > span, .fields .noteInput textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.noteInput > span { visibility: hidden; }
+.fields .noteInput textarea {
+  border-radius: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+}

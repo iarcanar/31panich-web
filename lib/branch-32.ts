@@ -88,8 +88,8 @@ function ensureStore() {
 }
 
 export function publicReceipt(record: StoredReceipt): Receipt {
-  const { id, kind, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus } = record
-  return { id, kind: kind ?? null, date, customer, receiver, text, imageId, createdAt, updatedAt, ocrStatus }
+  const { id, kind, date, customer, receiver, text, notes, imageId, createdAt, updatedAt, ocrStatus } = record
+  return { id, kind: kind ?? null, date, customer, receiver, text, notes: notes ?? "", imageId, createdAt, updatedAt, ocrStatus }
 }
 
 export async function listReceipts(since: string | null) {
@@ -139,7 +139,7 @@ export async function changeReceipt(
     const updatedAt = new Date(Math.max(Date.now(), current ? Date.parse(current.updatedAt) + 1 : 0)).toISOString()
     const revision = randomUUID()
     const defaults: Receipt = {
-      id, kind: null, date: "", customer: "", receiver: "TEE", text: "", imageId: "",
+      id, kind: null, date: "", customer: "", receiver: "TEE", text: "", notes: "", imageId: "",
       createdAt: updatedAt, updatedAt, ocrStatus: "idle",
     }
     const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }
