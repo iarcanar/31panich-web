@@ -25,6 +25,8 @@ import catDeskHero from "./cat-desk-hero.webp"
 import s from "./receipt-desk.module.css"
 
 const api = "/api/branch-32/receipts"
+const authApi = "/api/branch-32/auth"
+const accountApi = "/api/branch-32/account"
 const paths = {
   plus: "M12 5v14M5 12h14",
   camera:
@@ -35,6 +37,8 @@ const paths = {
   down: "m6 9 6 6 6-6",
   exit: "M10 4H4v16h6m4-13 5 5-5 5m-6-5h11",
   lock: "M6 10h12v10H6z M8 10V7a4 4 0 0 1 8 0v3",
+  gear: "M10.3 3h3.4l.5 2.3 1.5.9 2.2-.7 1.7 2.9-1.7 1.6v1.8l1.7 1.6-1.7 2.9-2.2-.7-1.5.9-.5 2.3h-3.4l-.5-2.3-1.5-.9-2.2.7-1.7-2.9 1.7-1.6V10L4.4 8.4l1.7-2.9 2.2.7 1.5-.9z M14.5 11a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+  close: "M6 6l12 12M18 6 6 18",
   arrow: "M4 12h15m-6-6 6 6-6 6",
   check: "m5 12 4 4L19 6",
   scan: "M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5m3-3h12",
@@ -136,6 +140,95 @@ async function request<T>(
 function message(e: unknown) {
   return e instanceof Error ? e.message : "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง"
 }
+
+function AccountSettings() {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [username, setUsername] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState("")
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setBusy(true)
+    setError("")
+    try {
+      if (username === null) {
+        const next = await request<{ username: string }>(accountApi, "POST", { code: data.get("code") })
+        setUsername(next.username)
+      } else {
+        await request(accountApi, "PATCH", { username: data.get("username"), password: data.get("password") })
+        setSaved(true)
+      }
+    } catch (issue) {
+      const text = message(issue)
+      if (text === "กรุณายืนยันรหัสอีกครั้ง") setUsername(null)
+      setError(text)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className={s.accountGear} aria-label="ตั้งค่าบัญชี" title="ตั้งค่าบัญชี" onClick={() => dialog.current?.showModal()}>
+        <Icon name="gear" />
+      </button>
+      <dialog
+        ref={dialog}
+        className={`${s.kindDialog} ${s.accountDialog}`}
+        aria-labelledby="account-title"
+        onCancel={(event) => { if (busy) event.preventDefault() }}
+        onClose={(event) => {
+          event.currentTarget.querySelector("form")?.reset()
+          setUsername(null)
+          setSaved(false)
+          setError("")
+        }}
+      >
+        <header className={s.accountHeading}>
+          <div className={s.accountMark}><Icon name={saved ? "check" : username === null ? "lock" : "gear"} /></div>
+          <h2 id="account-title">ตั้งค่าบัญชี</h2>
+          <button type="button" className={s.accountClose} aria-label="ปิดตั้งค่าบัญชี" disabled={busy} onClick={() => dialog.current?.close()}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {saved ? (
+          <div className={s.fields}>
+            <p role="status">บันทึกบัญชีแล้ว ใช้ข้อมูลใหม่ในการเข้าสู่ระบบครั้งถัดไป</p>
+            <button type="button" className={s.primary} autoFocus onClick={() => dialog.current?.close()}>เสร็จสิ้น</button>
+          </div>
+        ) : (
+          <form key={username === null ? "verify" : "edit"} className={s.fields} onSubmit={submit}>
+            {username === null ? (
+              <label>
+                รหัสยืนยัน 6 หลัก
+                <input className={s.accountCode} name="code" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+              </label>
+            ) : (
+              <>
+                <label>
+                  ชื่อผู้ใช้
+                  <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={username} maxLength={80} required autoFocus />
+                </label>
+                <label>
+                  รหัสผ่านใหม่
+                  <input name="password" type="password" autoComplete="new-password" minLength={4} maxLength={128} placeholder="เว้นว่างเพื่อใช้รหัสเดิม" />
+                </label>
+              </>
+            )}
+            {error && <p role="alert" className={s.error}>{error}</p>}
+            <button className={s.primary} disabled={busy}>
+              {busy ? "กำลังดำเนินการ…" : username === null ? "ยืนยัน" : "บันทึก"}
+            </button>
+          </form>
+        )}
+      </dialog>
+    </>
+  )
+}
+
 function Login() {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -146,17 +239,13 @@ function Login() {
     setBusy(true)
     setError("")
     try {
-      await request("/api/admin/auth", "POST", {
+      await request(authApi, "POST", {
         username: data.get("username"),
         password: data.get("password"),
       })
       router.refresh()
     } catch (e) {
-      setError(
-        message(e) === "wrong credentials"
-          ? "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
-          : "เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง",
-      )
+      setError(message(e))
       setBusy(false)
     }
   }
@@ -845,7 +934,7 @@ function Workspace({ userName }: { userName: string }) {
     setSigningOut(true)
     setError("")
     try {
-      await request("/api/admin/auth", "POST", { action: "logout" })
+      await request(authApi, "POST", { action: "logout" })
       router.refresh()
     } catch {
       setError("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง")
@@ -858,6 +947,7 @@ function Workspace({ userName }: { userName: string }) {
       account={
         <div className={s.account}>
           <span>{userName}</span>
+          <AccountSettings />
           <button
             onClick={logout}
             disabled={signingOut}

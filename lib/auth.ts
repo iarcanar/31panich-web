@@ -42,6 +42,12 @@ export function verifyCredentials(username: string, password: string): AdminUser
   return { id: found.id, name: found.name, role: found.role }
 }
 
+export function findAdminUser(id: string): AdminUser | null {
+  const found = getUsers().find((user) => user.id === id)
+  if (!found) return null
+  return { id: found.id, name: found.name, role: found.role }
+}
+
 /** สร้าง session cookie ที่เก็บ user info */
 export async function createSession(user: AdminUser): Promise<void> {
   const payload = JSON.stringify(user)

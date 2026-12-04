@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { getSessionUser } from "@/lib/auth"
 import { redis } from "@/lib/blob-store"
+import { getBranchUser } from "./branch-32-auth"
 import { defaultReceiptReceiver, receiptKinds, type Receipt, type ReceiptKind } from "./branch-32-types"
 
 export const receiptKey = "branch-32:receipts:v1"
@@ -40,19 +40,19 @@ export function receiptJSON(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } })
 }
 
-export async function branchUser() {
-  if (!process.env.ADMIN_USERS) return null
-  const user = await getSessionUser()
-  return user && (user.role === "admin" || user.role === "manager") ? user : null
+export const branchUser = getBranchUser
+
+export function requireBranchOrigin(request: Request) {
+  const origin = request.headers.get("origin")
+  const host = request.headers.get("host") ?? new URL(request.url).host
+  if (origin && new URL(origin).host !== host) throw new ReceiptError(403, "เปิดแอปจากลิงก์ของร้านแล้วลองอีกครั้ง")
 }
 
 export async function requireBranchUser(request: Request) {
-  if (!await branchUser()) throw new ReceiptError(401, "กรุณาเข้าสู่ระบบอีกครั้ง")
-  if (request.method !== "GET") {
-    const origin = request.headers.get("origin")
-    const host = request.headers.get("host") ?? new URL(request.url).host
-    if (origin && new URL(origin).host !== host) throw new ReceiptError(403, "เปิดแอปจากลิงก์ของร้านแล้วลองอีกครั้ง")
-  }
+  const user = await branchUser()
+  if (!user) throw new ReceiptError(401, "กรุณาเข้าสู่ระบบอีกครั้ง")
+  if (request.method !== "GET") requireBranchOrigin(request)
+  return user
 }
 
 export function receiptId(value: unknown): string {

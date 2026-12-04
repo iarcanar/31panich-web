@@ -115,21 +115,24 @@
 .private svg {
   width: 15px;
 }
-.account span {
+.account > span {
   max-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.account button {
+.account > button {
   height: 40px;
   width: 40px;
   display: grid;
   place-items: center;
   border-radius: 5px;
 }
-.account button:hover {
+.account > button:hover {
   background: #292a25;
+}
+.account > .accountGear {
+  color: var(--gold);
 }
 .hero {
   position: relative;
@@ -738,7 +741,7 @@
   }
 }
 @media (max-width: 350px) {
-  .account span {
+  .account > span {
     display: none;
   }
   .hero p {
@@ -771,6 +774,36 @@
   font-weight: 700;
   margin: 0 0 15px;
 }
+.accountDialog {
+  font-size: calc(14px * var(--desk-scale, 1));
+}
+.accountHeading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 17px;
+}
+.accountHeading h2 { margin: 0; }
+.accountMark,
+.accountClose {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.accountMark { color: var(--gold); }
+.accountClose { color: var(--muted); }
+.accountClose:hover { color: var(--text); }
+.accountDialog input.accountCode {
+  min-height: 52px;
+  text-align: center;
+  letter-spacing: 0.5em;
+  font-size: calc(20px * var(--desk-scale, 1));
+}
+.accountDialog .error { margin: 0; }
 .kindOption {
   display: flex;
   align-items: center;
@@ -880,7 +913,7 @@
 .shell[data-branch-theme=light] {--desk-surface:#fff8e8;--gold:#80601a;--text:#322c21;--muted:#685e4c;--border:#cdbfa2;background:#f4ecdb;color-scheme:light}
 .shell[data-branch-theme=light] :is(.hero,.loginArt) {background:linear-gradient(112deg,#fff8df,#e5d7b5);border-color:#d2be93}
 .shell[data-branch-theme=light] :is(.card,.login,.kindDialog,.empty) {background:#fff9ed;border-color:var(--border)}
-.shell[data-branch-theme=light] :is(.cardHead:hover,.account button:hover,.kindOption,.tools button,.save button,.listHead h2 span,.status,.drop,.empty>span,.cardIcon) {color:#514635;background:#eee4cf;border-color:#ccbd9e}
+.shell[data-branch-theme=light] :is(.cardHead:hover,.account > button:hover,.kindOption,.tools button,.save button,.listHead h2 span,.status,.drop,.empty>span,.cardIcon) {color:#514635;background:#eee4cf;border-color:#ccbd9e}
 .shell[data-branch-theme=light] :is(.fields input,.fields textarea,.login input) {background:#fffdf6;border-color:#bdae91;color:var(--text)}
 .shell[data-branch-theme=light] .fields .noteInput textarea {background:transparent}
 .shell[data-branch-theme=light] :is(.primary,.primary:hover){background:#f5ce4a;color:#352809}
