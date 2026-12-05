@@ -1,6 +1,6 @@
 import {
   changeReceipt, listReceipts, publicReceipt, receiptBody, receiptDate, ReceiptError,
-  receiptId, receiptJSON, receiptKind, receiptResponse, requireBranchUser,
+  receiptId, receiptJSON, receiptKind, receiptResponse, removeReceipt, requireBranchUser,
 } from "@/lib/branch-32"
 import { receiptDay, type ReceiptFields } from "@/lib/branch-32-types"
 
@@ -62,6 +62,21 @@ export async function PATCH(request: Request) {
       return Object.keys(fields).length ? fields : null
     })
     return receiptJSON({ receipt: publicReceipt(receipt) })
+  } catch (error) {
+    return receiptResponse(error)
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    await requireBranchUser(request)
+    const body = await receiptBody(request)
+    const id = receiptId(body.id)
+    if (typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt) {
+      throw new ReceiptError(400, "ข้อมูลเวอร์ชันของบิลไม่ถูกต้อง")
+    }
+    await removeReceipt(id, body.expectedUpdatedAt)
+    return receiptJSON({ ok: true })
   } catch (error) {
     return receiptResponse(error)
   }

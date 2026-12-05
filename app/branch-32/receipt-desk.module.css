@@ -876,6 +876,33 @@
   justify-self: start;
   padding: 0;
 }
+.receiptActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 12px 12px;
+}
+.deleteReceipt,
+.kindFooter .deleteReceipt {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: #ffbaa4;
+  font-size: calc(12px * var(--desk-scale, 1));
+  text-decoration: none;
+}
+.deleteReceipt[data-confirming="true"] {
+  background: #573026;
+}
+.shell[data-branch-theme="light"] .deleteReceipt {
+  color: #8c371e;
+}
+.shell[data-branch-theme="light"] .deleteReceipt[data-confirming="true"] {
+  background: #ffe5d8;
+}
 .cardName .kindLabel {
   color: #c8c4a9;
 }

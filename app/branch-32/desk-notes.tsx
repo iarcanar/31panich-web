@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DeskNote } from "@/lib/branch-32-note-types"
+import ConfirmDelete from "./confirm-delete"
 import {
   branchPhotoTypes, branchPhotoUrl, maxBranchPhotoSize, uploadBranchPhoto, type SignedBranchPhoto,
 } from "./desk-photo"
@@ -42,7 +43,6 @@ function NoteCard({
   const [draft, setDraft] = useState<Draft | null>(
     newId ? { id: newId, title: "", text: "", expectedUpdatedAt: null } : null,
   )
-  const [removeVersion, setRemoveVersion] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<Draft | null>(null)
@@ -102,7 +102,6 @@ function NoteCard({
       if (!res.ok) {
         if (res.status === 409) {
           await refresh()
-          setRemoveVersion("")
           throw Error(
             "โน้ตนี้มีการเปลี่ยนแปลงจากอีกเครื่อง กรุณาตรวจข้อมูลล่าสุด",
           )
@@ -118,7 +117,6 @@ function NoteCard({
       }
       setDraft(null)
       setPhotoDraft(undefined)
-      setRemoveVersion("")
       finish?.()
     } catch (e) {
       setExpanded(true)
@@ -281,48 +279,23 @@ function NoteCard({
                   <img src={savedPhoto} alt="เปิดภาพแนบโน้ตขนาดเต็ม" loading="lazy" />
                 </a>
               )}
-              {preview ? null : removeVersion ? (
-                <div className={s.confirm}>
-                  <span>ลบโน้ตนี้?</span>
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      mutate({
-                        action: "remove",
-                        id,
-                        expectedUpdatedAt: removeVersion,
-                      })
-                    }
-                  >
-                    ยืนยันลบ
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setRemoveVersion("")
-                      if (id) {
-                        hold(id, false)
-                        if (missing) commit(id, null)
-                      }
-                    }}
-                  >
-                    ยกเลิก
-                  </button>
-                </div>
-              ) : (
+              {!preview && (
                 <div className={s.actions}>
                   <button onClick={startEdit}>แก้ไข</button>
-                  <button
-                    onClick={() => {
-                      setError("")
-                      if (note) {
-                        hold(note.id, true)
-                        setRemoveVersion(note.updatedAt)
-                      }
-                    }}
-                  >
-                    ลบ
-                  </button>
+                  {expanded && note && (
+                    <ConfirmDelete
+                      key={note.updatedAt}
+                      className={s.deleteNote}
+                      label="ลบโน้ต"
+                      confirmation="ยืนยันลบโน้ต"
+                      disabled={busy}
+                      onConfirm={() => void mutate({
+                        action: "remove",
+                        id: note.id,
+                        expectedUpdatedAt: note.updatedAt,
+                      })}
+                    />
+                  )}
                 </div>
               )}
             </>

@@ -9,8 +9,7 @@
 .head,
 .head h2,
 .summary,
-.actions,
-.confirm {
+.actions {
   display: flex;
   align-items: center;
 }
@@ -88,14 +87,12 @@
   line-height: 1.65;
   color: #d3d3c6;
 }
-.actions,
-.confirm {
+.actions {
   gap: 12px;
   margin-top: 10px;
   flex-wrap: wrap;
 }
 .actions button,
-.confirm button,
 .error button,
 .conflict button {
   font-size: calc(12px * var(--desk-scale, 1));
@@ -103,6 +100,23 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   min-height: 30px;
+}
+.actions .deleteNote {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: #ffbaa4;
+  text-decoration: none;
+}
+.deleteNote[data-confirming="true"] {
+  background: #573026;
+}
+:global([data-branch-theme="light"]) .actions .deleteNote {
+  color: #8c371e;
+}
+:global([data-branch-theme="light"]) .deleteNote[data-confirming="true"] {
+  background: #ffe5d8;
 }
 .actions .save {
   background: #ffda43;
@@ -165,7 +179,6 @@
   color: #aaa99d;
   font-size: calc(13px * var(--desk-scale, 1));
 }
-.confirm,
 .error,
 .conflict {
   font-size: calc(12px * var(--desk-scale, 1));
@@ -186,8 +199,8 @@
 :global([data-branch-theme=light]) .card {background:#f4ead6;border-color:#cebfa3}
 :global([data-branch-theme=light]) .summary:hover {background:#ede0c5}
 :global([data-branch-theme=light]) .chevron {border-color:#675c48}
-:global([data-branch-theme=light]) :is(.copy,.conflict p,.form label,.actions button,.error button,.confirm button,.conflict button,.empty) {color:#5a503e}
+:global([data-branch-theme=light]) :is(.copy,.conflict p,.form label,.actions button,.error button,.conflict button,.empty) {color:#5a503e}
 :global([data-branch-theme=light]) .form :is(input,textarea) {color:var(--text);background:#fffdf6;border-color:#bdae91}
-:global([data-branch-theme=light]) :is(.confirm,.error,.conflict){color:#853d26}
+:global([data-branch-theme=light]) :is(.error,.conflict){color:#853d26}
 @media(max-width:759px){.panel{margin-top:0}}
 .pending {margin-left:auto;color:var(--muted);font-size:calc(10px * var(--desk-scale,1));font-weight:400;white-space:nowrap}

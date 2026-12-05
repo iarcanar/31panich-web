@@ -12,8 +12,11 @@ type StoredReceipt = Receipt & {
   imageVersion?: number
 }
 
+const deletedReceipt = "deleted"
+type ReceiptEntry = StoredReceipt | typeof deletedReceipt
+
 const dev = globalThis as typeof globalThis & {
-  branch32Store?: { records: Map<string, StoredReceipt>; version: string; events: EventEmitter }
+  branch32Store?: { records: Map<string, ReceiptEntry>; version: string; events: EventEmitter }
 }
 export const branchDevStore = dev.branch32Store ??= {
   records: new Map(),
@@ -95,27 +98,32 @@ export async function listReceipts(since: string | null) {
   if (!redis && since && branchDevStore.version === since) return null
   const stored = redis ? await redis.hgetall<Record<string, StoredReceipt | string>>(receiptKey) : null
   const updatedAt = redis ? String(stored?._version ?? "") : branchDevStore.version
-  const records = redis
-    ? Object.values(stored ?? {}).filter((value): value is StoredReceipt => !!value && typeof value === "object")
-    : Array.from(branchDevStore.records.values())
-  return { receipts: records.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicReceipt), updatedAt }
+  const entries = redis ? Object.entries(stored ?? {}) : [...branchDevStore.records]
+  const records: StoredReceipt[] = []
+  const deletedIds: string[] = []
+  for (const [id, value] of entries) {
+    if (value === deletedReceipt) deletedIds.push(id)
+    else if (value && typeof value === "object") records.push(value)
+  }
+  return { receipts: records.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicReceipt), deletedIds, updatedAt }
 }
 
-export async function getReceipt(id: string) {
+async function readReceiptEntry(id: string) {
   ensureStore()
-  return redis ? await redis.hget<StoredReceipt>(receiptKey, id) : branchDevStore.records.get(id) ?? null
+  return redis ? await redis.hget<ReceiptEntry>(receiptKey, id) : branchDevStore.records.get(id) ?? null
 }
 
 export async function existingReceipt(id: string) {
-  const receipt = await getReceipt(id)
-  if (!receipt) throw new ReceiptError(404, "ไม่พบบิลนี้")
+  const receipt = await readReceiptEntry(id)
+  if (!receipt || receipt === deletedReceipt) throw new ReceiptError(404, "ไม่พบบิลนี้")
   return receipt
 }
 
 const writeReceipt = `
 local prior = redis.call('HGET', KEYS[1], ARGV[1])
 if prior then
-  if cjson.decode(prior).revision ~= ARGV[2] then return 0 end
+  local entry = cjson.decode(prior)
+  if type(entry) ~= 'table' or entry.revision ~= ARGV[2] then return 0 end
 elseif ARGV[2] ~= '' then
   return 0
 end
@@ -124,12 +132,39 @@ redis.pcall('PUBLISH', ARGV[5], 'change')
 return 1
 `
 
+async function commitReceipt(id: string, previous: StoredReceipt | null, next: ReceiptEntry, version: string) {
+  if (redis) {
+    const written = await redis.eval(writeReceipt, [receiptKey], [
+      id, previous?.revision ?? "", JSON.stringify(next), version, receiptChannel,
+    ])
+    return written === 1
+  }
+  const current = branchDevStore.records.get(id)
+  if (current === deletedReceipt || current?.revision !== previous?.revision) return false
+  branchDevStore.records.set(id, next)
+  branchDevStore.version = version
+  branchDevStore.events.emit("change")
+  return true
+}
+
+export async function removeReceipt(id: string, expectedUpdatedAt: string) {
+  const current = await readReceiptEntry(id)
+  if (!current || current === deletedReceipt) return
+  if (current.updatedAt !== expectedUpdatedAt ||
+      !await commitReceipt(id, current, deletedReceipt, randomUUID())) {
+    const latest = await readReceiptEntry(id)
+    if (latest === deletedReceipt) return
+    throw new ReceiptError(409, "บิลนี้มีการเปลี่ยนแปลง กรุณาตรวจข้อมูลล่าสุดก่อนลบ")
+  }
+}
+
 export async function changeReceipt(
   id: string,
   update: (current: StoredReceipt | null) => Partial<StoredReceipt> | null,
 ) {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const current = await getReceipt(id)
+    const current = await readReceiptEntry(id)
+    if (current === deletedReceipt) throw new ReceiptError(404, "บิลนี้ถูกลบแล้ว")
     const fields = update(current)
     if (!fields && current) return current
     if (!fields) throw new ReceiptError(404, "ไม่พบบิลนี้")
@@ -140,17 +175,7 @@ export async function changeReceipt(
       createdAt: updatedAt, updatedAt,
     }
     const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }
-    if (redis) {
-      const written = await redis.eval(writeReceipt, [receiptKey], [
-        id, current?.revision ?? "", JSON.stringify(next), revision, receiptChannel,
-      ])
-      if (written === 1) return next
-    } else if (branchDevStore.records.get(id)?.revision === current?.revision) {
-      branchDevStore.records.set(id, next)
-      branchDevStore.version = revision
-      branchDevStore.events.emit("change")
-      return next
-    }
+    if (await commitReceipt(id, current, next, revision)) return next
   }
   throw new ReceiptError(409, "มีการแก้ไขพร้อมกัน กรุณาบันทึกอีกครั้ง")
 }

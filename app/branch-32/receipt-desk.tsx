@@ -20,6 +20,7 @@ import {
 } from "@/lib/branch-32-types"
 import OpeningPanel from "./opening-panel"
 import DeskNotes from "./desk-notes"
+import ConfirmDelete from "./confirm-delete"
 import {
   branchPhotoTypes, branchPhotoUrl, maxBranchPhotoSize, uploadBranchPhoto, type SignedBranchPhoto,
 } from "./desk-photo"
@@ -719,6 +720,10 @@ function Workspace({ userName }: { userName: string }) {
     [refresh, setRefresh] = useState(0)
   const chooser = useRef<HTMLDialogElement>(null)
   const [kindTarget, setKindTarget] = useState<Receipt | null>(null)
+  const dialogReceipt = kindTarget && rows.find((row) => row.id === kindTarget.id)
+  const [deleting, setDeleting] = useState("")
+  const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null)
+  const deleted = useRef(new Set<string>())
   const unconfirmed = useRef(new Map<string, ReceiptKind>())
   const createJobs = useRef(new Map<string, Promise<void>>())
   const kindJobs = useRef(new Map<string, Promise<void>>())
@@ -745,10 +750,12 @@ function Workspace({ userName }: { userName: string }) {
           if (!res.ok) throw Error()
           const data = (await res.json()) as {
             receipts: Receipt[]
+            deletedIds?: string[]
             updatedAt: string
           }
           if (active) {
-            setRows((prev) => merge(prev, data.receipts))
+            recordDeletions(data.deletedIds ?? [])
+            setRows((prev) => merge(prev, data.receipts).filter((row) => !deleted.current.has(row.id)))
             since = data.updatedAt
           }
         }
@@ -811,7 +818,39 @@ function Workspace({ userName }: { userName: string }) {
     }
   }, [refresh])
   function update(r: Receipt) {
-    setRows((prev) => merge(prev, [r]))
+    setRows((prev) => deleted.current.has(r.id) ? prev : merge(prev, [r]))
+  }
+  function recordDeletions(ids: string[]) {
+    const received = ids.filter((id) => !deleted.current.has(id))
+    if (!received.length) return
+    for (const id of received) {
+      deleted.current.add(id)
+      unconfirmed.current.delete(id)
+      for (const prefix of ["create:", "kind:", "fields:", "photo:"]) markUnsaved(prefix + id, false)
+    }
+    setOpen((previous) => deleted.current.has(previous) ? "" : previous)
+    setVisited((previous) => new Set([...previous].filter((id) => !deleted.current.has(id))))
+    setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => !deleted.current.has(id))))
+  }
+  async function deleteReceipt(receipt: Receipt) {
+    if (deleting) return
+    const id = receipt.id
+    if (["create:", "kind:", "fields:", "photo:"].some((prefix) => unsaved.current.has(prefix + id))) {
+      setDeleteError({ id, message: "กรุณารอให้บิลซิงก์เสร็จก่อนลบ" })
+      return
+    }
+    setDeleting(id)
+    setDeleteError(null)
+    try {
+      await request(api, "DELETE", { id, expectedUpdatedAt: receipt.updatedAt })
+      recordDeletions([id])
+      setRows((previous) => previous.filter((row) => row.id !== id))
+      if (dialogReceipt?.id === id) chooser.current?.close()
+    } catch (error) {
+      setDeleteError({ id, message: message(error) })
+    } finally {
+      setDeleting("")
+    }
   }
   function toggle(id: string) {
     setVisited((prev) => new Set(prev).add(id))
@@ -826,6 +865,7 @@ function Workspace({ userName }: { userName: string }) {
     else unsaved.current.delete(key)
   }
   function reportDraft(id: string, fields: Partial<ReceiptFields>) {
+    if (deleted.current.has(id)) return
     const hasFields = Object.keys(fields).length > 0
     markUnsaved("fields:" + id, hasFields)
     setDrafts((prev) => hasFields ? { ...prev, [id]: fields } : withoutKey(prev, id))
@@ -979,7 +1019,20 @@ function Workspace({ userName }: { userName: string }) {
             <Icon name="arrow" />
           </button>
         ))}
+        {dialogReceipt && deleteError?.id === dialogReceipt.id && (
+          <p role="alert" className={s.error}>{deleteError.message}</p>
+        )}
         <div className={s.kindFooter}>
+          {dialogReceipt && !dialogReceipt.kind && dialogReceipt.updatedAt && (
+            <ConfirmDelete
+              key={dialogReceipt.id + dialogReceipt.updatedAt}
+              className={s.deleteReceipt}
+              label="ลบบิล"
+              confirmation="ยืนยันลบบิล"
+              disabled={!!deleting}
+              onConfirm={() => void deleteReceipt(dialogReceipt)}
+            />
+          )}
           <button
             type="button"
             onClick={() => chooser.current?.close()}
@@ -1111,6 +1164,21 @@ function Workspace({ userName }: { userName: string }) {
                       reportPhotoPending={(id, pending) => markUnsaved("photo:" + id, pending)}
                       ensureCreated={ensureCreated}
                     />
+                  )}
+                  {expanded && r.updatedAt && (
+                    <div className={s.receiptActions}>
+                      {deleteError?.id === r.id && (
+                        <p role="alert" className={s.error}>{deleteError.message}</p>
+                      )}
+                      <ConfirmDelete
+                        key={r.updatedAt}
+                        className={s.deleteReceipt}
+                        label="ลบบิล"
+                        confirmation="ยืนยันลบบิล"
+                        disabled={!!deleting}
+                        onConfirm={() => void deleteReceipt(r)}
+                      />
+                    </div>
                   )}
                 </div>
               </div>
