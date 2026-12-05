@@ -94,7 +94,17 @@ export default function MobileTray({
             key={key}
             aria-current={pane === key ? "page" : undefined}
             aria-controls={"desk-pane-" + key}
-            onClick={() => onPane(key)}
+            onClick={(event) => {
+              if (pane === key) {
+                const motion = event.currentTarget.querySelector("img")?.getAnimations()
+                  .find((animation) => animation instanceof CSSAnimation)
+                if (motion) {
+                  motion.currentTime = 0
+                  motion.play()
+                }
+              }
+              onPane(key)
+            }}
           >
             <TrayIcon pane={key} />
             <span>{labels[key]}</span>

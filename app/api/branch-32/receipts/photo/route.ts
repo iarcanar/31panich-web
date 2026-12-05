@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams
     const receipt = await existingReceipt(receiptId(params.get("id")))
     if (!receipt.imageId || receipt.imageId !== params.get("imageId")) throw new ReceiptError(404, "ไม่พบภาพบิลนี้")
-    return await serveBranchPhoto(receipt.imageId, receipt.imageVersion)
+    return await serveBranchPhoto(receipt.imageId, receipt.imageVersion, params.get("size") === "thumb")
   } catch (error) {
     return receiptResponse(error)
   }

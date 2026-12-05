@@ -47,11 +47,12 @@ export function verifyBranchPhoto(kind: PhotoKind, id: string, value: unknown) {
   return { imageId, version }
 }
 
-export async function serveBranchPhoto(imageId: string, version?: number) {
+export async function serveBranchPhoto(imageId: string, version?: number, thumbnail = false) {
   cloudPhotoConfig()
   const url = cloudinary.url(imageId, {
     secure: true, type: "authenticated", resource_type: "image",
     format: "jpg", version, sign_url: true,
+    ...(thumbnail && { width: 144, height: 144, crop: "fill", gravity: "north", quality: 70 }),
   })
   const photo = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) })
   if (!photo.ok || !photo.body) throw new ReceiptError(502, "โหลดภาพไม่สำเร็จ กรุณาลองอีกครั้ง")

@@ -38,15 +38,8 @@ const DeskNotes = dynamic(() => import("./desk-notes"), { loading: loadPanel })
 const pendingFields = ["create:", "kind:", "fields:", "photo:"] as const
 
 const longDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" })
-const shortDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })
-
 function dateForBill(receipt: Receipt) {
   return receipt.date || receiptDay(new Date(receipt.createdAt))
-}
-
-function formattedBillDate(date: string) {
-  const instant = Date.parse(date + "T12:00:00+07:00")
-  return Number.isFinite(instant) ? shortDate.format(instant) : "ยังไม่ระบุวันที่"
 }
 
 const api = "/api/branch-32/receipts"
@@ -548,6 +541,7 @@ function Editor({
   ensureCreated,
   followDate,
   changeKind,
+  finish,
 }: {
   receipt: Receipt
   technicianNames: string[]
@@ -557,11 +551,13 @@ function Editor({
   reportPhotoPending: (id: string, pending: boolean) => void
   ensureCreated: (id: string) => Promise<void>
   followDate: (receipt: Receipt) => void
+  finish: () => Promise<void>
 }) {
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
   const [suggestNames, setSuggestNames] = useState(false)
+  const [finishing, setFinishing] = useState(false)
   const pending = useRef<Partial<ReceiptFields>>({})
-  const saving = useRef(false),
+  const saving = useRef<Promise<boolean> | null>(null),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [state, setState] = useState(""),
     [error, setError] = useState("")
@@ -571,35 +567,49 @@ function Editor({
     setDraft(snapshot)
     reportDraft(receipt.id, snapshot)
   }
-  async function flush() {
+  function flush(): Promise<boolean> {
     clearTimeout(timer.current)
-    if (saving.current || !Object.keys(pending.current).length) return
-    saving.current = true
+    if (saving.current) return saving.current
+    if (!Object.keys(pending.current).length) return Promise.resolve(true)
     setState("กำลังบันทึก…")
     setError("")
     const sent = { ...pending.current }
+    const save = async () => {
+      try {
+        await ensureCreated(receipt.id)
+        const { receipt: next } = await request<{ receipt: Receipt }>(
+          api,
+          "PATCH",
+          { id: receipt.id, fields: sent },
+        )
+        update(next)
+        if (sent.date !== undefined) followDate(next)
+        for (const key of Object.keys(sent) as (keyof ReceiptFields)[]) {
+          if (pending.current[key] === sent[key]) delete pending.current[key]
+        }
+        publishDraft()
+        if (!Object.keys(pending.current).length) setState("บันทึกแล้ว")
+        return true
+      } catch (e) {
+        setError(message(e))
+        setState("ยังไม่ได้บันทึก")
+        return false
+      }
+    }
+    saving.current = save().then((ok) => {
+      saving.current = null
+      return ok && Object.keys(pending.current).length ? flush() : ok
+    })
+    return saving.current
+  }
+  async function finishEdit() {
+    setFinishing(true)
     try {
-      await ensureCreated(receipt.id)
-      const { receipt: next } = await request<{ receipt: Receipt }>(
-        api,
-        "PATCH",
-        { id: receipt.id, fields: sent },
-      )
-      update(next)
-      if (sent.date !== undefined) followDate(next)
-      for (const key of Object.keys(sent) as (keyof ReceiptFields)[]) {
-        if (pending.current[key] === sent[key]) delete pending.current[key]
-      }
-      publishDraft()
-      if (!Object.keys(pending.current).length) {
-        setState("บันทึกแล้ว")
-      }
-      saving.current = false
-      if (Object.keys(pending.current).length) void flush()
-    } catch (e) {
-      saving.current = false
-      setError(message(e))
-      setState("ยังไม่ได้บันทึก")
+      if (await flush()) await finish()
+    } catch (issue) {
+      setError(message(issue))
+    } finally {
+      setFinishing(false)
     }
   }
   function edit(key: keyof ReceiptFields, value: string) {
@@ -718,14 +728,14 @@ function Editor({
         </label>
         <div className={s.save}>
           <span role="status">{state || "บันทึกอัตโนมัติ"}</span>
-          <button onClick={flush} disabled={!Object.keys(draft).length}>
+          <button type="button" onClick={finishEdit} disabled={finishing}>
             <Icon name="check" />
-            บันทึก
+            เสร็จสิ้น
           </button>
         </div>
         {error && (
           <p role="alert" className={s.error}>
-            {error} · กดบันทึกเพื่อลองอีกครั้ง
+            {error}
           </p>
         )}
       </div>
@@ -743,7 +753,7 @@ function merge(current: Receipt[], incoming: Receipt[]) {
   )
 }
 
-type ReceiptSummaryDraft = Partial<Pick<ReceiptFields, "customer" | "date" | "receiver">>
+type ReceiptSummaryDraft = Partial<Pick<ReceiptFields, "customer" | "receiver">>
 
 type PendingWrite = { error?: string }
 type PendingKind = PendingWrite & { kind: ReceiptKind }
@@ -759,7 +769,7 @@ function Workspace({ userName }: { userName: string }) {
   const router = useRouter()
   const [rows, setRows] = useState<Receipt[]>([]),
     [open, setOpen] = useState(""),
-    [visited, setVisited] = useState<Set<string>>(new Set())
+    [editing, setEditing] = useState<Set<string>>(new Set())
   const openReceiptId = useRef(open)
   const [today, setToday] = useState(() => receiptDay())
   const lastToday = useRef(today)
@@ -938,7 +948,7 @@ function Workspace({ userName }: { userName: string }) {
       for (const prefix of pendingFields) markUnsaved(prefix + id, false)
     }
     setOpen((previous) => deleted.current.has(previous) ? "" : previous)
-    setVisited((previous) => new Set([...previous].filter((id) => !deleted.current.has(id))))
+    setEditing((previous) => new Set([...previous].filter((id) => !deleted.current.has(id))))
     setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => !deleted.current.has(id))))
   }
   async function deleteReceipt(receipt: Receipt) {
@@ -971,7 +981,6 @@ function Workspace({ userName }: { userName: string }) {
     setDateChoice(next === today ? null : next)
   }
   function toggle(id: string) {
-    setVisited((prev) => new Set(prev).add(id))
     setOpen((prev) => (prev === id ? "" : id))
   }
   function chooseKind(receipt: Receipt) {
@@ -986,18 +995,29 @@ function Workspace({ userName }: { userName: string }) {
     if (deleted.current.has(id)) return
     const hasFields = Object.keys(fields).length > 0
     markUnsaved("fields:" + id, hasFields)
-    const { customer, date, receiver } = fields
+    const { customer, receiver } = fields
     setDrafts((previous) => {
-      if (customer === undefined && date === undefined && receiver === undefined) return withoutKey(previous, id)
+      if (customer === undefined && receiver === undefined) return withoutKey(previous, id)
       const summary = previous[id]
-      if (summary?.customer === customer && summary?.date === date && summary?.receiver === receiver) return previous
-      return { ...previous, [id]: { customer, date, receiver } }
+      if (summary?.customer === customer && summary?.receiver === receiver) return previous
+      return { ...previous, [id]: { customer, receiver } }
     })
   }
   function openReceipt(id: string) {
-    setVisited((prev) => new Set(prev).add(id))
+    setEditing((prev) => prev.has(id) ? prev : new Set([...prev, id]))
     setOpen(id)
     requestAnimationFrame(() => document.getElementById("summary-" + id)?.focus())
+  }
+  async function finishReceipt(id: string) {
+    await ensureCreated(id)
+    if (pendingFields.some((prefix) => unsaved.current.has(prefix + id))) {
+      throw Error("บิลยังซิงก์ไม่เสร็จ กรุณารอหรือกดลองซิงก์อีกครั้ง")
+    }
+    setEditing((previous) => new Set([...previous].filter((entry) => entry !== id)))
+    if (openReceiptId.current === id) {
+      setOpen("")
+      requestAnimationFrame(() => document.getElementById("summary-" + id)?.focus({ preventScroll: true }))
+    }
   }
   function ensureCreated(id: string): Promise<void> {
     const draft = unconfirmed.current.get(id)
@@ -1222,53 +1242,60 @@ function Workspace({ userName }: { userName: string }) {
         )}
         {rows.map((r) => {
           const shown = inDay.has(r.id)
-          if (!shown && !visited.has(r.id)) return null
+          const isEditing = editing.has(r.id)
+          if (!shown && !isEditing) return null
           const expanded = shown && open === r.id
           const creating = creation[r.id]
           const kindChange = kindChanges[r.id]
           const visible = kindChange ? { ...r, kind: kindChange.kind } : r
           const draft = drafts[r.id]
-          const summary = {
-            ...visible,
-            customer: draft?.customer ?? visible.customer,
-            date: draft?.date ?? visible.date,
-            receiver: draft?.receiver ?? visible.receiver,
-          }
+          const customer = (draft?.customer ?? r.customer).trim()
+          const receiver = (draft?.receiver ?? r.receiver).trim()
+          const receiverLabel = receiver && receiver !== defaultReceiptReceiver ? "ผู้เซ็นรับ " + receiver : ""
+          const text = r.text.trim()
+          const note = r.notes.trim()
+          const kindName = visible.kind ? receiptKinds[visible.kind] : "บิลยังไม่ระบุประเภท"
+          const title = customer || kindName
+          const description = note || text || receiverLabel || (customer ? kindName : "")
+          const photoUrl = r.imageId && branchPhotoUrl(api + "/photo", r.id, r.imageId)
           const writeError = creating?.error || kindChange?.error
           return (
             <article className={s.card} key={r.id} data-open={expanded} hidden={!shown}>
-              <button
-                id={"summary-" + r.id}
-                className={s.cardHead}
-                aria-expanded={expanded}
-                aria-controls={"receipt-" + r.id}
-                onClick={() => (visible.kind ? toggle(r.id) : chooseKind(visible))}
-              >
-                <span className={s.cardIcon}>
-                  <Icon name="paper" />
-                </span>
-                <span className={s.cardName}>
-                  <strong>
-                    {summary.customer ||
-                      (summary.kind ? receiptKinds[summary.kind] : "บิลยังไม่ระบุประเภท")}
-                  </strong>
-                  {summary.customer && (
-                    <small className={s.kindLabel}>
-                      {summary.kind ? receiptKinds[summary.kind] : "ยังไม่ระบุประเภท"}
-                    </small>
+              <div className={s.receiptRow}>
+                {photoUrl && !(isEditing && expanded) && shown && (
+                  <PhotoTrigger className={s.receiptThumb} src={photoUrl} label={"ภาพบิล " + title}>
+                    <img src={photoUrl + "&size=thumb"} alt="" width={44} height={44} loading="lazy" decoding="async" />
+                  </PhotoTrigger>
+                )}
+                <button
+                  id={"summary-" + r.id}
+                  type="button"
+                  className={s.cardHead}
+                  aria-expanded={expanded}
+                  aria-controls={"receipt-" + r.id}
+                  onClick={() => (visible.kind ? toggle(r.id) : chooseKind(visible))}
+                >
+                  <span className={s.cardName}>
+                    <strong>{title}</strong>
+                    {description && <small>{description}</small>}
+                  </span>
+                  {(writeError || creating || kindChange) && (
+                    <span className={s.status} data-state={writeError ? "failed" : "syncing"}>
+                      {writeError ? "รอซิงก์" : "กำลังซิงก์"}
+                    </span>
                   )}
-                  <small>
-                    {formattedBillDate(summary.date)}{" "}
-                    · ผู้เซ็นรับ {summary.receiver || "—"}
-                  </small>
-                </span>
-                <span className={s.status} data-state={writeError ? "failed" : creating || kindChange ? "syncing" : r.imageId ? "attached" : "idle"}>
-                  {writeError ? "รอซิงก์" : creating || kindChange ? "กำลังซิงก์" : r.imageId ? "แนบภาพแล้ว" : "รอภาพบิล"}
-                </span>
-                <span className={s.chev}>
-                  <Icon name="down" />
-                </span>
-              </button>
+                </button>
+                {r.updatedAt && !(isEditing && expanded) && (
+                  <button
+                    type="button"
+                    className={s.editReceipt}
+                    aria-label={"แก้ไข " + title}
+                    onClick={() => visible.kind ? openReceipt(r.id) : chooseKind(visible)}
+                  >
+                    แก้ไข
+                  </button>
+                )}
+              </div>
               <div
                 className={s.expand}
                 id={"receipt-" + r.id}
@@ -1297,7 +1324,7 @@ function Workspace({ userName }: { userName: string }) {
                       )}
                     </p>
                   )}
-                  {visited.has(r.id) && (
+                  {isEditing ? (
                     <Editor
                       receipt={visible}
                       technicianNames={technicianNames}
@@ -1307,7 +1334,14 @@ function Workspace({ userName }: { userName: string }) {
                       reportPhotoPending={(id, pending) => markUnsaved("photo:" + id, pending)}
                       ensureCreated={ensureCreated}
                       followDate={followDate}
+                      finish={() => finishReceipt(r.id)}
                     />
+                  ) : expanded && (receiverLabel || text || note) && (
+                    <div className={s.readReceipt}>
+                      {receiverLabel && <p>{receiverLabel}</p>}
+                      {text && <p><strong>ข้อความจากบิล</strong>{text}</p>}
+                      {note && <p><strong>โน้ต</strong>{note}</p>}
+                    </div>
                   )}
                   {expanded && r.updatedAt && (
                     <div className={s.receiptActions}>
