@@ -15,6 +15,8 @@ export function receiptDay(now = new Date()) {
   return bangkokReceiptDate.format(now)
 }
 
+export type BranchPhoto = { imageId: string; version: number }
+
 export type Receipt = {
   id: string
   kind: ReceiptKind | null

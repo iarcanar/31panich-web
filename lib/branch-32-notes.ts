@@ -1,6 +1,7 @@
 import { redis } from "@/lib/blob-store"
 import { branchDevStore, receiptChannel, ReceiptError } from "./branch-32"
 import type { DeskNote } from "./branch-32-note-types"
+import type { BranchPhoto } from "./branch-32-types"
 
 const notesKey = "branch-32:desk-notes:v1"
 const dev = globalThis as typeof globalThis & { branch32DeskNotes?: Map<string, DeskNote> }
@@ -20,7 +21,7 @@ export async function listDeskNotes() {
   return notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
-function readNote(id: string) {
+export function readDeskNote(id: string) {
   requireStore()
   return redis ? redis.hget<DeskNote>(notesKey, id) : local.get(id) ?? null
 }
@@ -55,18 +56,22 @@ async function commitNote(id: string, expected: string | null, note: DeskNote | 
   branchDevStore.events.emit("notes")
 }
 
-export async function saveDeskNote(id: string, title: string, text: string, expected: string | null) {
-  const prior = await readNote(id)
-  if (prior?.title === title && prior.text === text) return prior
+export async function saveDeskNote(
+  id: string, title: string, text: string, expected: string | null, attachment?: BranchPhoto | null,
+) {
+  const prior = await readDeskNote(id)
+  const photo = attachment === undefined ? prior?.photo : attachment ?? undefined
+  if (prior?.title === title && prior.text === text &&
+      prior.photo?.imageId === photo?.imageId && prior.photo?.version === photo?.version) return prior
   if ((prior?.updatedAt ?? null) !== expected) throw conflict()
   const updatedAt = new Date(Math.max(Date.now(), prior ? Date.parse(prior.updatedAt) + 1 : 0)).toISOString()
-  const note = { id, title, text, createdAt: prior?.createdAt ?? updatedAt, updatedAt }
+  const note: DeskNote = { id, title, text, photo, createdAt: prior?.createdAt ?? updatedAt, updatedAt }
   await commitNote(id, expected, note)
   return note
 }
 
 export async function removeDeskNote(id: string, expected: string) {
-  const prior = await readNote(id)
+  const prior = await readDeskNote(id)
   if (!prior) return
   if (prior.updatedAt !== expected) throw conflict()
   await commitNote(id, expected, null)

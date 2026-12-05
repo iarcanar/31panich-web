@@ -20,6 +20,9 @@ import {
 } from "@/lib/branch-32-types"
 import OpeningPanel from "./opening-panel"
 import DeskNotes from "./desk-notes"
+import {
+  branchPhotoTypes, branchPhotoUrl, maxBranchPhotoSize, uploadBranchPhoto, type SignedBranchPhoto,
+} from "./desk-photo"
 import MobileTray, { useDeskAppearance } from "./mobile-tray"
 import type { DeskPane } from "./tray-icon"
 import brandMark from "./brand-mark.webp"
@@ -301,7 +304,7 @@ function Login() {
 }
 type PhotoUpload = {
   file: File
-  asset?: { imageId: string; signature: string; version: number }
+  asset?: SignedBranchPhoto
 }
 
 function Photo({
@@ -337,7 +340,7 @@ function Photo({
 
   function choosePhoto(file?: File) {
     if (!file || locking.current) return
-    if (file.size > 15 * 1024 * 1024) {
+    if (file.size > maxBranchPhotoSize) {
       setError("กรุณาเลือกภาพขนาดไม่เกิน 15 MB")
       return
     }
@@ -355,17 +358,7 @@ function Photo({
     try {
       await ensureCreated(receipt.id)
       if (!prepared.asset) {
-        const { uploadUrl, params } = await request<{
-          uploadUrl: string
-          params: Record<string, string>
-        }>(api + "/photo", "POST", { id: receipt.id })
-        const form = new FormData()
-        Object.entries(params).forEach(([key, value]) => form.append(key, String(value)))
-        form.append("file", prepared.file)
-        const res = await fetch(uploadUrl, { method: "POST", body: form })
-        if (!res.ok) throw Error("อัปโหลดภาพไม่สำเร็จ")
-        const image = await res.json()
-        prepared.asset = { imageId: image.public_id, signature: image.signature, version: image.version }
+        prepared.asset = await uploadBranchPhoto(api + "/photo", receipt.id, prepared.file)
       }
       const { receipt: next } = await request<{ receipt: Receipt }>(
         api + "/photo",
@@ -383,10 +376,7 @@ function Photo({
       locking.current = false
     }
   }
-  const url =
-    api +
-    "/photo?" +
-    new URLSearchParams({ id: receipt.id, imageId: receipt.imageId })
+  const url = branchPhotoUrl(api + "/photo", receipt.id, receipt.imageId)
   return (
     <div className={s.photo}>
       <h3>
@@ -462,7 +452,7 @@ function Photo({
         ref={picker}
         type="file"
         hidden
-        accept="image/*,.heic,.heif,.tif,.tiff"
+        accept={branchPhotoTypes}
         onChange={(e) => {
           choosePhoto(e.target.files?.[0])
           e.target.value = ""

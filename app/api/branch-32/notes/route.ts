@@ -1,5 +1,6 @@
 import { receiptBody, ReceiptError, receiptId, receiptJSON, receiptResponse, requireBranchUser } from "@/lib/branch-32"
 import { listDeskNotes, removeDeskNote, saveDeskNote } from "@/lib/branch-32-notes"
+import { verifyBranchPhoto } from "@/lib/branch-32-photo"
 
 export const dynamic = "force-dynamic"
 
@@ -35,7 +36,8 @@ export async function PATCH(request: Request) {
           typeof body.text !== "string" || body.text.length > 8000) {
         throw new ReceiptError(400, "กรุณาระบุหัวข้อไม่เกิน 120 ตัวอักษร และเนื้อหาไม่เกิน 8,000 ตัวอักษร")
       }
-      const note = await saveDeskNote(id, body.title.trim(), body.text, expected)
+      const photo = body.photo == null ? body.photo : verifyBranchPhoto("note", id, body.photo)
+      const note = await saveDeskNote(id, body.title.trim(), body.text, expected, photo)
       return receiptJSON({ note })
     }
     throw new ReceiptError(400, "ไม่รู้จักคำสั่งนี้")

@@ -2,9 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DeskNote } from "@/lib/branch-32-note-types"
+import {
+  branchPhotoTypes, branchPhotoUrl, maxBranchPhotoSize, uploadBranchPhoto, type SignedBranchPhoto,
+} from "./desk-photo"
 import s from "./desk-notes.module.css"
 
 const endpoint = "/api/branch-32/notes"
+const photoEndpoint = endpoint + "/photo"
+
+type PhotoDraft = { file: File; url: string; uploaded?: SignedBranchPhoto }
 
 type Draft = {
   id: string
@@ -41,8 +47,28 @@ function NoteCard({
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<Draft | null>(null)
   const [removing, setRemoving] = useState(false)
+  const [photoDraft, setPhotoDraft] = useState<PhotoDraft | null>()
+  const picker = useRef<HTMLInputElement>(null)
   const lock = useRef(false)
   const id = note?.id ?? newId
+  const localPhoto = photoDraft?.url
+  const savedPhoto = !missing && note?.photo ? branchPhotoUrl(photoEndpoint, note.id, note.photo.imageId) : undefined
+  const draftPhoto = photoDraft === undefined ? savedPhoto : localPhoto
+
+  useEffect(() => () => {
+    if (localPhoto) URL.revokeObjectURL(localPhoto)
+  }, [localPhoto])
+
+  function choosePhoto(file?: File) {
+    if (!file || lock.current) return
+    if (file.size > maxBranchPhotoSize) {
+      setError("กรุณาเลือกภาพขนาดไม่เกิน 15 MB")
+      return
+    }
+    setError("")
+    setPhotoDraft({ file, url: URL.createObjectURL(file) })
+  }
+
   const stale =
     draft &&
     note &&
@@ -61,10 +87,17 @@ function NoteCard({
     else setRemoving(true)
     if (id) hold(id, true)
     try {
+      let photo: SignedBranchPhoto | null | undefined
+      if (body.action === "save" && photoDraft !== undefined) {
+        if (photoDraft && !photoDraft.uploaded) {
+          photoDraft.uploaded = await uploadBranchPhoto(photoEndpoint, body.id, photoDraft.file)
+        }
+        photo = photoDraft?.uploaded ?? null
+      }
       const res = await fetch(endpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, photo }),
       })
       if (!res.ok) {
         if (res.status === 409) {
@@ -84,6 +117,7 @@ function NoteCard({
         void refresh()
       }
       setDraft(null)
+      setPhotoDraft(undefined)
       setRemoveVersion("")
       finish?.()
     } catch (e) {
@@ -157,6 +191,31 @@ function NoteCard({
                 onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               />
             </label>
+            <div className={s.attachment}>
+              {draftPhoto && <img src={draftPhoto} alt="ภาพแนบโน้ต" />}
+              {missing && note?.photo && photoDraft === undefined && (
+                <p className={s.copy}>โน้ตเดิมถูกลบแล้ว กรุณาแนบภาพใหม่หากต้องการเก็บภาพไว้ด้วย</p>
+              )}
+              <div className={s.actions}>
+                <button type="button" className={s.attachButton} disabled={busy} onClick={() => picker.current?.click()}>
+                  {draftPhoto ? "เปลี่ยนภาพ" : "แนบภาพ"}
+                </button>
+                {draftPhoto && (
+                  <button type="button" disabled={busy} onClick={() => setPhotoDraft(null)}>เอาภาพออก</button>
+                )}
+              </div>
+              <input
+                ref={picker}
+                type="file"
+                accept={branchPhotoTypes}
+                aria-label="เลือกภาพสำหรับโน้ต"
+                hidden
+                onChange={(event) => {
+                  choosePhoto(event.target.files?.[0])
+                  event.target.value = ""
+                }}
+              />
+            </div>
             {stale && (
               <div className={s.conflict}>
                 <strong>
@@ -164,6 +223,11 @@ function NoteCard({
                 </strong>
                 {!missing && <p>{note.title}</p>}
                 {!missing && <p>{note.text}</p>}
+                {!missing && (savedPhoto ? (
+                  <a className={s.attachment} href={savedPhoto} target="_blank" rel="noreferrer">
+                    <img src={savedPhoto} alt="ภาพแนบล่าสุดจากอีกเครื่อง" />
+                  </a>
+                ) : <p>ข้อมูลล่าสุดไม่มีภาพแนบ</p>)}
                 <button
                   type="button"
                   onClick={() =>
@@ -192,6 +256,7 @@ function NoteCard({
                 onClick={() => {
                   setError("")
                   setDraft(null)
+                  setPhotoDraft(undefined)
                   if (id) {
                     hold(id, false)
                     if (missing) commit(id, null)
@@ -206,7 +271,16 @@ function NoteCard({
         ) : (
           shown && (
             <>
-              <p className={s.copy}>{shown.text || "ยังไม่มีข้อความ"}</p>
+              {(shown.text || !(preview ? draftPhoto : savedPhoto)) && (
+                <p className={s.copy}>{shown.text || "ยังไม่มีข้อความ"}</p>
+              )}
+              {preview ? (
+                draftPhoto && <div className={s.attachment}><img src={draftPhoto} alt="ภาพแนบโน้ต" /></div>
+              ) : savedPhoto && (
+                <a className={s.attachment} href={savedPhoto} target="_blank" rel="noreferrer">
+                  <img src={savedPhoto} alt="เปิดภาพแนบโน้ตขนาดเต็ม" loading="lazy" />
+                </a>
+              )}
               {preview ? null : removeVersion ? (
                 <div className={s.confirm}>
                   <span>ลบโน้ตนี้?</span>
