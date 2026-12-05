@@ -1,3 +1,4 @@
+import { receiptDay } from "./branch-32-types"
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto"
 import { redis } from "@/lib/blob-store"
 import { branchDevStore, receiptChannel, ReceiptError } from "./branch-32"
@@ -33,10 +34,8 @@ const local: NonNullable<typeof globals.branch32OpeningDev> = globals.branch32Op
   tasks: new Map(), order: [], notes: new Map(), day: "", progress: new Set(), key: randomBytes(32),
 }
 
-const bangkokDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Bangkok", dateStyle: "short" })
-
 export function openingTime(now = new Date()) {
-  const day = bangkokDay.format(now)
+  const day = receiptDay(now)
   const start = Date.parse(`${day}T00:00:00+07:00`)
   const opens = start + 8 * 60 * 60 * 1000
   return {

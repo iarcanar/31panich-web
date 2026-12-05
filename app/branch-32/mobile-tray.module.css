@@ -169,3 +169,21 @@
     border-color: #c6a954;
   }
 }
+
+@media (max-width: 759px) and (pointer: coarse) {
+  .tray[data-keyboard="true"] {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 759px) and (prefers-reduced-motion: no-preference) {
+  .tray button[aria-current="page"] img {
+    animation: traySelect var(--desk-motion-duration, 135ms) var(--desk-motion-ease, ease-out) both;
+  }
+  @keyframes traySelect {
+    0% { transform: scale(0.88); }
+    70% { transform: scale(1.05); }
+    100% { transform: scale(1); }
+  }
+}

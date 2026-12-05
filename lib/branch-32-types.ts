@@ -15,6 +15,13 @@ export function receiptDay(now = new Date()) {
   return bangkokReceiptDate.format(now)
 }
 
+export function offsetReceiptDay(day: string, offset: number) {
+  const next = new Date(Date.parse(day + "T00:00:00Z") + offset * 86400000)
+  if (next.getUTCFullYear() > 9999) return "9999-12-31"
+  if (next.getUTCFullYear() < 1) return "0001-01-01"
+  return next.toISOString().slice(0, 10)
+}
+
 export type BranchPhoto = { imageId: string; version: number }
 
 export type Receipt = {

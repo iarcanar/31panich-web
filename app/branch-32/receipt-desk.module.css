@@ -1,5 +1,7 @@
 .shell {
   --gold: #ffda43;
+  --desk-motion-duration: 160ms;
+  --desk-motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
   --text: #f3f2eb;
   --muted: #a5a69e;
   --border: #363832;
@@ -62,10 +64,16 @@
   transition:
     background 0.16s,
     color 0.16s,
-    transform 0.16s;
+    filter var(--desk-motion-duration) var(--desk-motion-ease);
 }
 .shell button:active:not(:disabled) {
-  transform: translateY(1px);
+  filter: brightness(1.13);
+}
+.shell button > svg {
+  transition: scale var(--desk-motion-duration) var(--desk-motion-ease);
+}
+.shell button:active:not(:disabled) > svg {
+  scale: 0.91;
 }
 .bar {
   height: 75px;
@@ -974,4 +982,101 @@
   .shell[data-workspace=true]{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
   .deskLayout>[data-current=false]{display:none}
   .deskLayout{margin-top:16px}
+}
+
+.panelLoading {
+  padding: 14px;
+  color: var(--muted);
+  font-size: calc(13px * var(--desk-scale, 1));
+}
+@media (max-width: 759px) {
+  .receiptColumn .hero {
+    min-height: 0;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+  }
+  .receiptColumn .hero h1 {
+    font-size: calc(25px * var(--desk-scale, 1));
+  }
+  .receiptColumn .heroArt { width: 35%; }
+  .createActions .primary,
+  .createActions .secondaryCreate,
+  .photo .tools button { min-height: 44px; }
+  .expand { transition: none; }
+  .expand > div { overflow: clip; }
+}
+@media (max-width: 759px) and (pointer: coarse) {
+  .drop[data-empty=true] { display: none; }
+}
+
+.dateBar {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--desk-surface, #22231e);
+}
+.dateBar > button {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  color: var(--gold);
+  border-radius: 5px;
+}
+.dateBar > button:hover { background: #ffffff0b; }
+.dateHeading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px 8px;
+  flex-wrap: wrap;
+  text-align: center;
+}
+.dateHeading time {
+  font-weight: 700;
+  font-size: calc(14px * var(--desk-scale, 1));
+}
+.dateHeading small,
+.dateHeading button {
+  color: var(--muted);
+  font-size: calc(11px * var(--desk-scale, 1));
+}
+.dateHeading button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+  padding-inline: 3px;
+}
+.card[hidden] { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .dateHeading time > span {
+    display: inline-block;
+    animation: dateStep var(--desk-motion-duration) var(--desk-motion-ease) both;
+  }
+  @keyframes dateStep {
+    from { opacity: 0.45; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media (max-width: 759px) and (prefers-reduced-motion: no-preference) {
+  .deskLayout > [data-current=true],
+  .expand[aria-hidden=false] > div {
+    animation: deskReveal var(--desk-motion-duration) var(--desk-motion-ease) both;
+  }
+  @keyframes deskReveal {
+    from { opacity: 0.72; }
+    to { opacity: 1; }
+  }
+}
+@media (max-width: 759px) {
+  .shell { --desk-motion-duration: 135ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell button:active:not(:disabled) > svg { scale: 1; }
 }

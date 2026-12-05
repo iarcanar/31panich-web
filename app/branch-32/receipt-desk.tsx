@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,26 +10,44 @@ import {
   type ReactNode,
 } from "react"
 import { useRouter } from "next/navigation"
+import dynamic from "next/dynamic"
 import Image from "next/image"
 import {
   defaultReceiptReceiver,
+  offsetReceiptDay,
   receiptDay,
   receiptKinds,
   type ReceiptKind,
   type Receipt,
   type ReceiptFields,
 } from "@/lib/branch-32-types"
-import OpeningPanel from "./opening-panel"
-import DeskNotes from "./desk-notes"
 import ConfirmDelete from "./confirm-delete"
+import { PhotoLightbox, PhotoTrigger } from "./photo-lightbox"
 import {
-  branchPhotoTypes, branchPhotoUrl, maxBranchPhotoSize, uploadBranchPhoto, type SignedBranchPhoto,
+  branchPhotoTypes, branchPhotoUrl, maxBranchSourceSize, uploadBranchPhoto, type SignedBranchPhoto,
 } from "./desk-photo"
 import MobileTray, { useDeskAppearance } from "./mobile-tray"
 import type { DeskPane } from "./tray-icon"
 import brandMark from "./brand-mark.webp"
 import catDeskHero from "./cat-desk-hero.webp"
 import s from "./receipt-desk.module.css"
+
+const loadPanel = () => <p className={s.panelLoading} role="status">กำลังโหลด…</p>
+const OpeningPanel = dynamic(() => import("./opening-panel"), { loading: loadPanel })
+const DeskNotes = dynamic(() => import("./desk-notes"), { loading: loadPanel })
+const pendingFields = ["create:", "kind:", "fields:", "photo:"] as const
+
+const longDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" })
+const shortDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })
+
+function dateForBill(receipt: Receipt) {
+  return receipt.date || receiptDay(new Date(receipt.createdAt))
+}
+
+function formattedBillDate(date: string) {
+  const instant = Date.parse(date + "T12:00:00+07:00")
+  return Number.isFinite(instant) ? shortDate.format(instant) : "ยังไม่ระบุวันที่"
+}
 
 const api = "/api/branch-32/receipts"
 const authApi = "/api/branch-32/auth"
@@ -41,6 +60,8 @@ const paths = {
     "M5 3l2 1.5L9 3l3 1.5L15 3l2 1.5L19 3v18l-2-1.5-2 1.5-3-1.5L9 21l-2-1.5L5 21z M8.5 9h7m-7 4h5",
   upload: "M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6",
   down: "m6 9 6 6 6-6",
+  previous: "m15 5-7 7 7 7",
+  next: "m9 5 7 7-7 7",
   exit: "M10 4H4v16h6m4-13 5 5-5 5m-6-5h11",
   lock: "M6 10h12v10H6z M8 10V7a4 4 0 0 1 8 0v3",
   gear: "M10.3 3h3.4l.5 2.3 1.5.9 2.2-.7 1.7 2.9-1.7 1.6v1.8l1.7 1.6-1.7 2.9-2.2-.7-1.5.9-.5 2.3h-3.4l-.5-2.3-1.5-.9-2.2.7-1.7-2.9 1.7-1.6V10L4.4 8.4l1.7-2.9 2.2.7 1.5-.9z M14.5 11a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
@@ -87,44 +108,77 @@ function Scanner() {
 function Frame({
   children,
   account,
-  opening,
+  workspace = false,
 }: {
   children: ReactNode
   account?: ReactNode
-  opening?: ReactNode
+  workspace?: boolean
 }) {
   const [pane, setPane] = useState<DeskPane>("receipts")
+  const [visited, setVisited] = useState<Set<DeskPane>>(new Set(["receipts"]))
+  const [wide, setWide] = useState(false)
+  const positions = useRef<Record<DeskPane, number>>({ receipts: 0, opening: 0, notes: 0 })
+  const restoreScroll = useRef<number | null>(null)
   const appearance = useDeskAppearance()
+
+  useEffect(() => {
+    if (!workspace) return
+    const media = window.matchMedia("(min-width: 760px)")
+    const update = () => {
+      setWide(media.matches)
+      if (media.matches) setVisited(new Set(["receipts", "opening", "notes"]))
+    }
+    update()
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [workspace])
+  useLayoutEffect(() => {
+    if (restoreScroll.current === null) return
+    window.scrollTo({ top: restoreScroll.current, behavior: "instant" })
+    restoreScroll.current = null
+  }, [pane])
+
+  function selectPane(next: DeskPane) {
+    if (next === pane) return
+    if (document.activeElement instanceof HTMLElement &&
+        document.activeElement.closest("[data-current=true]")) document.activeElement.blur()
+    positions.current[pane] = window.scrollY
+    restoreScroll.current = positions.current[next]
+    setVisited((previous) => previous.has(next) ? previous : new Set([...previous, next]))
+    setPane(next)
+  }
   return (
     <main
       className={s.shell}
       data-branch-theme={appearance.theme}
       data-branch-font={appearance.font}
-      data-workspace={!!opening}
+      data-workspace={workspace}
     >
-      <div className={opening ? s.deskWrap : s.wrap}>
-        <header className={s.bar}>
-          <div className={s.brand}>
-            <Image src={brandMark} alt="" width={34} height={34} unoptimized className={s.mark} />
-            32พานิช
-          </div>
-          {account}
-        </header>
-        {opening ? (
-          <div className={s.deskLayout}>
-            <div id="desk-pane-opening" className={s.pane} data-current={pane === "opening"}>
-              {opening}
+      <PhotoLightbox>
+        <div className={workspace ? s.deskWrap : s.wrap}>
+          <header className={s.bar}>
+            <div className={s.brand}>
+              <Image src={brandMark} alt="" width={34} height={34} unoptimized className={s.mark} />
+              32พานิช
             </div>
-            <div id="desk-pane-receipts" className={s.receiptColumn} data-current={pane === "receipts"}>
-              {children}
+            {account}
+          </header>
+          {workspace ? (
+            <div className={s.deskLayout}>
+              <div id="desk-pane-opening" className={s.pane} data-current={pane === "opening"}>
+                {visited.has("opening") && <OpeningPanel active={wide || pane === "opening"} />}
+              </div>
+              <div id="desk-pane-receipts" className={s.receiptColumn} data-current={pane === "receipts"}>
+                {children}
+              </div>
+              <div id="desk-pane-notes" className={s.pane} data-current={pane === "notes"}>
+                {visited.has("notes") && <DeskNotes active={wide || pane === "notes"} />}
+              </div>
             </div>
-            <div id="desk-pane-notes" className={s.pane} data-current={pane === "notes"}>
-              <DeskNotes />
-            </div>
-          </div>
-        ) : children}
-        {opening && <MobileTray pane={pane} onPane={setPane} appearance={appearance} />}
-      </div>
+          ) : children}
+          {workspace && <MobileTray pane={pane} onPane={selectPane} appearance={appearance} />}
+        </div>
+      </PhotoLightbox>
     </main>
   )
 }
@@ -196,7 +250,7 @@ function AccountSettings() {
         <header className={s.accountHeading}>
           <div className={s.accountMark}><Icon name={saved ? "check" : username === null ? "lock" : "gear"} /></div>
           <h2 id="account-title">ตั้งค่าบัญชี</h2>
-          <button type="button" className={s.accountClose} aria-label="ปิดตั้งค่าบัญชี" disabled={busy} onClick={() => dialog.current?.close()}>
+          <button type="button" className={s.accountClose} autoFocus aria-label="ปิดตั้งค่าบัญชี" disabled={busy} onClick={() => dialog.current?.close()}>
             <Icon name="close" />
           </button>
         </header>
@@ -210,13 +264,13 @@ function AccountSettings() {
             {username === null ? (
               <label>
                 รหัสยืนยัน 6 หลัก
-                <input className={s.accountCode} name="code" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+                <input className={s.accountCode} name="code" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} required />
               </label>
             ) : (
               <>
                 <label>
                   ชื่อผู้ใช้
-                  <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={username} maxLength={80} required autoFocus />
+                  <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={username} maxLength={80} required />
                 </label>
                 <label>
                   รหัสผ่านใหม่
@@ -341,8 +395,8 @@ function Photo({
 
   function choosePhoto(file?: File) {
     if (!file || locking.current) return
-    if (file.size > maxBranchPhotoSize) {
-      setError("กรุณาเลือกภาพขนาดไม่เกิน 15 MB")
+    if (file.size > maxBranchSourceSize) {
+      setError("กรุณาเลือกภาพขนาดไม่เกิน 25 MB")
       return
     }
     pendingUpload.current = { file }
@@ -385,6 +439,7 @@ function Photo({
       </h3>
       <div
         className={s.drop}
+        data-empty={!receipt.imageId && !preview}
         data-drag={drag}
         onDragOver={(e) => {
           e.preventDefault()
@@ -398,12 +453,13 @@ function Photo({
         }}
       >
         {receipt.imageId || preview ? (
-          <a href={preview?.url || url} target="_blank" rel="noreferrer">
+          <PhotoTrigger src={preview?.url || url} label="ภาพบิล">
             {receipt.imageId && (
               <img
                 ref={confirmedImage}
                 alt={preview ? "" : "เปิดภาพบิลขนาดเต็ม"}
                 src={url}
+                loading="lazy"
                 onLoad={() => {
                   if (preview?.attached === receipt.imageId) setPreview(null)
                 }}
@@ -417,7 +473,7 @@ function Photo({
                 onError={() => setPreview(null)}
               />
             )}
-          </a>
+          </PhotoTrigger>
         ) : (
           <button
             type="button"
@@ -490,6 +546,7 @@ function Editor({
   reportDraft,
   reportPhotoPending,
   ensureCreated,
+  followDate,
   changeKind,
 }: {
   receipt: Receipt
@@ -499,6 +556,7 @@ function Editor({
   reportDraft: (id: string, draft: Partial<ReceiptFields>) => void
   reportPhotoPending: (id: string, pending: boolean) => void
   ensureCreated: (id: string) => Promise<void>
+  followDate: (receipt: Receipt) => void
 }) {
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
   const [suggestNames, setSuggestNames] = useState(false)
@@ -528,6 +586,7 @@ function Editor({
         { id: receipt.id, fields: sent },
       )
       update(next)
+      if (sent.date !== undefined) followDate(next)
       for (const key of Object.keys(sent) as (keyof ReceiptFields)[]) {
         if (pending.current[key] === sent[key]) delete pending.current[key]
       }
@@ -684,6 +743,8 @@ function merge(current: Receipt[], incoming: Receipt[]) {
   )
 }
 
+type ReceiptSummaryDraft = Partial<Pick<ReceiptFields, "customer" | "date" | "receiver">>
+
 type PendingWrite = { error?: string }
 type PendingKind = PendingWrite & { kind: ReceiptKind }
 
@@ -699,6 +760,14 @@ function Workspace({ userName }: { userName: string }) {
   const [rows, setRows] = useState<Receipt[]>([]),
     [open, setOpen] = useState(""),
     [visited, setVisited] = useState<Set<string>>(new Set())
+  const openReceiptId = useRef(open)
+  const [today, setToday] = useState(() => receiptDay())
+  const lastToday = useRef(today)
+  const [dateChoice, setDateChoice] = useState<string | null>(null)
+  const day = dateChoice ?? today
+  const before = offsetReceiptDay(day, -1)
+  const after = offsetReceiptDay(day, 1)
+  const inDay = useMemo(() => new Set(rows.filter((row) => dateForBill(row) === day).map((row) => row.id)), [rows, day])
   const technicianNames = useMemo(() => {
     const names = new Map<string, string>()
     for (const receipt of rows) {
@@ -715,7 +784,7 @@ function Workspace({ userName }: { userName: string }) {
     [syncError, setSyncError] = useState(false)
   const [creation, setCreation] = useState<Record<string, PendingWrite>>({})
   const [kindChanges, setKindChanges] = useState<Record<string, PendingKind>>({})
-  const [drafts, setDrafts] = useState<Record<string, Partial<ReceiptFields>>>({})
+  const [drafts, setDrafts] = useState<Record<string, ReceiptSummaryDraft>>({})
   const [signingOut, setSigningOut] = useState(false),
     [refresh, setRefresh] = useState(0)
   const chooser = useRef<HTMLDialogElement>(null)
@@ -724,16 +793,39 @@ function Workspace({ userName }: { userName: string }) {
   const [deleting, setDeleting] = useState("")
   const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null)
   const deleted = useRef(new Set<string>())
-  const unconfirmed = useRef(new Map<string, ReceiptKind>())
+  const unconfirmed = useRef(new Map<string, { kind: ReceiptKind; date: string }>())
   const createJobs = useRef(new Map<string, Promise<void>>())
   const kindJobs = useRef(new Map<string, Promise<void>>())
   const unsaved = useRef(new Set<string>())
+  useLayoutEffect(() => { openReceiptId.current = open }, [open])
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    function refreshToday() {
+      clearTimeout(timer)
+      const now = new Date()
+      const current = receiptDay(now)
+      const previous = lastToday.current
+      if (previous !== current && openReceiptId.current) setDateChoice((selected) => selected ?? previous)
+      lastToday.current = current
+      setToday(current)
+      const midnight = Date.parse(offsetReceiptDay(current, 1) + "T00:00:00+07:00")
+      timer = setTimeout(refreshToday, Math.max(100, midnight - now.getTime() + 100))
+    }
+    refreshToday()
+    document.addEventListener("visibilitychange", refreshToday)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", refreshToday)
+    }
+  }, [])
   useEffect(() => {
     let active = true,
       running = false,
       queued = false,
       since = "",
-      source: EventSource | null = null
+      source: EventSource | null = null,
+      firstRead: ReturnType<typeof setTimeout> | undefined,
+      connected = false
     async function load() {
       if (!active || document.hidden) return
       if (running) {
@@ -773,24 +865,40 @@ function Workspace({ userName }: { userName: string }) {
     }
     function visible() {
       if (document.hidden) {
+        clearTimeout(firstRead)
         source?.close()
         source = null
         return
       }
-      if (!source && typeof EventSource !== "undefined") {
-        source = new EventSource("/api/branch-32/events")
-        const refreshOpening = () => window.dispatchEvent(new Event("branch-32:opening"))
-        const refreshNotes = () => window.dispatchEvent(new Event("branch-32:notes"))
-        source.onopen = () => {
-          void load()
+      if (typeof EventSource === "undefined") {
+        void load()
+        return
+      }
+      if (source) return
+      source = new EventSource("/api/branch-32/events")
+      const refreshOpening = () => window.dispatchEvent(new Event("branch-32:opening"))
+      const refreshNotes = () => window.dispatchEvent(new Event("branch-32:notes"))
+      source.onopen = () => {
+        if (connected) {
           refreshOpening()
           refreshNotes()
         }
-        source.addEventListener("change", load)
-        source.addEventListener("opening", refreshOpening)
-        source.addEventListener("notes", refreshNotes)
+        connected = true
       }
-      void load()
+      let awaitingSubscription = true
+      source.addEventListener("change", () => {
+        clearTimeout(firstRead)
+        if (awaitingSubscription) {
+          awaitingSubscription = false
+          refreshOpening()
+          refreshNotes()
+        }
+        void load()
+      })
+      source.addEventListener("opening", refreshOpening)
+      source.addEventListener("notes", refreshNotes)
+      // An initial change is sent after subscription. Keep loading available if it is slow.
+      firstRead = setTimeout(load, 180)
     }
     visible()
     const interval = setInterval(() => {
@@ -799,7 +907,7 @@ function Workspace({ userName }: { userName: string }) {
         if (!document.hidden) window.dispatchEvent(new Event("branch-32:notes"))
       }
     }, 9000)
-    window.addEventListener("focus", load)
+    window.addEventListener("focus", visible)
     document.addEventListener("visibilitychange", visible)
     function unload(e: BeforeUnloadEvent) {
       if (unsaved.current.size) {
@@ -810,9 +918,10 @@ function Workspace({ userName }: { userName: string }) {
     window.addEventListener("beforeunload", unload)
     return () => {
       active = false
+      clearTimeout(firstRead)
       source?.close()
       clearInterval(interval)
-      window.removeEventListener("focus", load)
+      window.removeEventListener("focus", visible)
       document.removeEventListener("visibilitychange", visible)
       window.removeEventListener("beforeunload", unload)
     }
@@ -826,7 +935,7 @@ function Workspace({ userName }: { userName: string }) {
     for (const id of received) {
       deleted.current.add(id)
       unconfirmed.current.delete(id)
-      for (const prefix of ["create:", "kind:", "fields:", "photo:"]) markUnsaved(prefix + id, false)
+      for (const prefix of pendingFields) markUnsaved(prefix + id, false)
     }
     setOpen((previous) => deleted.current.has(previous) ? "" : previous)
     setVisited((previous) => new Set([...previous].filter((id) => !deleted.current.has(id))))
@@ -835,7 +944,7 @@ function Workspace({ userName }: { userName: string }) {
   async function deleteReceipt(receipt: Receipt) {
     if (deleting) return
     const id = receipt.id
-    if (["create:", "kind:", "fields:", "photo:"].some((prefix) => unsaved.current.has(prefix + id))) {
+    if (pendingFields.some((prefix) => unsaved.current.has(prefix + id))) {
       setDeleteError({ id, message: "กรุณารอให้บิลซิงก์เสร็จก่อนลบ" })
       return
     }
@@ -851,6 +960,15 @@ function Workspace({ userName }: { userName: string }) {
     } finally {
       setDeleting("")
     }
+  }
+  function selectDay(next: string) {
+    setDateChoice(next === today ? null : next)
+    setOpen("")
+  }
+  function followDate(receipt: Receipt) {
+    if (openReceiptId.current !== receipt.id) return
+    const next = dateForBill(receipt)
+    setDateChoice(next === today ? null : next)
   }
   function toggle(id: string) {
     setVisited((prev) => new Set(prev).add(id))
@@ -868,7 +986,13 @@ function Workspace({ userName }: { userName: string }) {
     if (deleted.current.has(id)) return
     const hasFields = Object.keys(fields).length > 0
     markUnsaved("fields:" + id, hasFields)
-    setDrafts((prev) => hasFields ? { ...prev, [id]: fields } : withoutKey(prev, id))
+    const { customer, date, receiver } = fields
+    setDrafts((previous) => {
+      if (customer === undefined && date === undefined && receiver === undefined) return withoutKey(previous, id)
+      const summary = previous[id]
+      if (summary?.customer === customer && summary?.date === date && summary?.receiver === receiver) return previous
+      return { ...previous, [id]: { customer, date, receiver } }
+    })
   }
   function openReceipt(id: string) {
     setVisited((prev) => new Set(prev).add(id))
@@ -876,12 +1000,12 @@ function Workspace({ userName }: { userName: string }) {
     requestAnimationFrame(() => document.getElementById("summary-" + id)?.focus())
   }
   function ensureCreated(id: string): Promise<void> {
-    const kind = unconfirmed.current.get(id)
-    if (!kind) return Promise.resolve()
+    const draft = unconfirmed.current.get(id)
+    if (!draft) return Promise.resolve()
     const active = createJobs.current.get(id)
     if (active) return active
     setCreation((prev) => ({ ...prev, [id]: {} }))
-    const job = request<{ receipt: Receipt }>(api, "POST", { id, kind })
+    const job = request<{ receipt: Receipt }>(api, "POST", { id, ...draft })
       .then(({ receipt }) => {
         update(receipt)
         unconfirmed.current.delete(id)
@@ -899,12 +1023,13 @@ function Workspace({ userName }: { userName: string }) {
   }
   function add(kind: ReceiptKind) {
     const id = crypto.randomUUID()
-    unconfirmed.current.set(id, kind)
+    const now = new Date()
+    const date = dateChoice ?? receiptDay(now)
+    unconfirmed.current.set(id, { kind, date })
     markUnsaved("create:" + id, true)
     setError("")
-    const now = new Date()
     update({
-      id, kind, date: receiptDay(now), customer: "", receiver: defaultReceiptReceiver, text: "",
+      id, kind, date, customer: "", receiver: defaultReceiptReceiver, text: "",
       notes: "", imageId: "", createdAt: now.toISOString(), updatedAt: "",
     })
     openReceipt(id)
@@ -958,7 +1083,7 @@ function Workspace({ userName }: { userName: string }) {
   }
   return (
     <Frame
-      opening={<OpeningPanel />}
+      workspace
       account={
         <div className={s.account}>
           <span>{userName}</span>
@@ -974,12 +1099,27 @@ function Workspace({ userName }: { userName: string }) {
         </div>
       }
     >
+      <nav className={s.dateBar} aria-label="เลือกวันที่บิล">
+        <button type="button" aria-label="วันก่อนหน้า" disabled={before === day} onClick={() => selectDay(before)}>
+          <Icon name="previous" />
+        </button>
+        <div className={s.dateHeading}>
+          <time dateTime={day} aria-live="polite">
+            <span key={day}>{longDate.format(new Date(day + "T12:00:00+07:00"))}</span>
+          </time>
+          {day === today ? <small>วันนี้</small> : (
+            <button type="button" onClick={() => selectDay(today)}>กลับมาวันนี้</button>
+          )}
+        </div>
+        <button type="button" aria-label="วันถัดไป" disabled={after === day} onClick={() => selectDay(after)}>
+          <Icon name="next" />
+        </button>
+      </nav>
       <section className={s.hero}>
         <div>
           <h1>
             โต๊ะรับบิล<span>.</span>
           </h1>
-          <p>แนบภาพและจัดเก็บบิลของร้าน</p>
           <div className={s.createActions} aria-label="สร้างบิลใหม่">
             <button className={s.primary} onClick={() => add("cash")}><Icon name="plus"/>บิลร้าน32</button>
             <button className={s.secondaryCreate} onClick={() => add("supplier")}><Icon name="plus"/>ใบวางบิล</button>
@@ -1044,7 +1184,7 @@ function Workspace({ userName }: { userName: string }) {
       <section aria-label="รายการบิล">
         <div className={s.listHead}>
           <h2>
-            รายการบิล <span>{rows.length}</span>
+            รายการบิล <span>{inDay.size}</span>
           </h2>
           <small>
             <i data-off={syncError || loading} />
@@ -1063,7 +1203,7 @@ function Workspace({ userName }: { userName: string }) {
             </button>
           </p>
         )}
-        {!rows.length && (
+        {!inDay.size && (
           <div className={s.empty}>
             <span>
               <Icon name="paper" />
@@ -1073,22 +1213,30 @@ function Workspace({ userName }: { userName: string }) {
                 ? "กำลังโหลดรายการ…"
                 : syncError
                   ? "รอการเชื่อมต่อ"
-                  : "ยังไม่มีบิลในสาขานี้"}
+                  : "ไม่มีบิลในวันที่เลือก"}
             </h3>
             {!loading && !syncError && (
-              <p>เลือก “บิลร้าน32” หรือ “ใบวางบิล” เพื่อเริ่มบันทึกบิลใบแรก</p>
+              <p>แตะ “บิลร้าน32” หรือ “ใบวางบิล” เพื่อเพิ่มบิลใหม่</p>
             )}
           </div>
         )}
         {rows.map((r) => {
-          const expanded = open === r.id
+          const shown = inDay.has(r.id)
+          if (!shown && !visited.has(r.id)) return null
+          const expanded = shown && open === r.id
           const creating = creation[r.id]
           const kindChange = kindChanges[r.id]
           const visible = kindChange ? { ...r, kind: kindChange.kind } : r
-          const summary = { ...visible, ...drafts[r.id] }
+          const draft = drafts[r.id]
+          const summary = {
+            ...visible,
+            customer: draft?.customer ?? visible.customer,
+            date: draft?.date ?? visible.date,
+            receiver: draft?.receiver ?? visible.receiver,
+          }
           const writeError = creating?.error || kindChange?.error
           return (
-            <article className={s.card} key={r.id} data-open={expanded}>
+            <article className={s.card} key={r.id} data-open={expanded} hidden={!shown}>
               <button
                 id={"summary-" + r.id}
                 className={s.cardHead}
@@ -1110,12 +1258,7 @@ function Workspace({ userName }: { userName: string }) {
                     </small>
                   )}
                   <small>
-                    {summary.date
-                      ? new Date(summary.date + "T12:00:00").toLocaleDateString(
-                          "th-TH",
-                          { day: "numeric", month: "short", year: "numeric" },
-                        )
-                      : "ยังไม่ระบุวันที่"}{" "}
+                    {formattedBillDate(summary.date)}{" "}
                     · ผู้เซ็นรับ {summary.receiver || "—"}
                   </small>
                 </span>
@@ -1163,6 +1306,7 @@ function Workspace({ userName }: { userName: string }) {
                       reportDraft={reportDraft}
                       reportPhotoPending={(id, pending) => markUnsaved("photo:" + id, pending)}
                       ensureCreated={ensureCreated}
+                      followDate={followDate}
                     />
                   )}
                   {expanded && r.updatedAt && (

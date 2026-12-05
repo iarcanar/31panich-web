@@ -22,7 +22,7 @@ export function signBranchPhoto(kind: PhotoKind, id: string) {
     type: "authenticated",
     overwrite: false,
     format: "jpg",
-    transformation: "a_exif/c_limit,h_4000,w_3000",
+    transformation: "a_exif/c_limit,h_3840,w_3840/q_76",
   }
   return {
     uploadUrl: `https://api.cloudinary.com/v1_1/${cloud_name}/image/upload`,

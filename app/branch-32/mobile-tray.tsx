@@ -51,6 +51,7 @@ export default function MobileTray({
   appearance: ReturnType<typeof useDeskAppearance>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
   useEffect(() => {
     const mobile = window.matchMedia("(max-width:759px)")
     const close = () => {
@@ -59,19 +60,41 @@ export default function MobileTray({
     mobile.addEventListener("change", close)
     return () => mobile.removeEventListener("change", close)
   }, [])
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const touch = window.matchMedia("(max-width:759px) and (pointer:coarse)")
+    let restingHeight = window.innerHeight
+    let lastWidth = window.innerWidth
+    function update() {
+      const editing = document.activeElement?.matches("textarea, input:not([type]), input[type=text], input[type=password]")
+      if (!editing || Math.abs(window.innerWidth - lastWidth) > 80) restingHeight = window.innerHeight
+      lastWidth = window.innerWidth
+      const loss = Math.max(restingHeight, window.innerHeight) - viewport!.height
+      setKeyboardOpen(touch.matches && !!editing && viewport!.scale < 1.05 && loss > 110)
+    }
+    update()
+    viewport.addEventListener("resize", update)
+    window.addEventListener("resize", update)
+    document.addEventListener("focusin", update)
+    document.addEventListener("focusout", update)
+    return () => {
+      viewport.removeEventListener("resize", update)
+      window.removeEventListener("resize", update)
+      document.removeEventListener("focusin", update)
+      document.removeEventListener("focusout", update)
+    }
+  }, [])
   return (
     <>
-      <nav className={s.tray} aria-label="เมนูโต๊ะทำงาน">
+      <nav className={s.tray} data-keyboard={keyboardOpen} aria-label="เมนูโต๊ะทำงาน">
         {(Object.keys(labels) as DeskPane[]).map((key) => (
           <button
             type="button"
             key={key}
             aria-current={pane === key ? "page" : undefined}
             aria-controls={"desk-pane-" + key}
-            onClick={() => {
-              onPane(key)
-              window.scrollTo({ top: 0, behavior: "instant" })
-            }}
+            onClick={() => onPane(key)}
           >
             <TrayIcon pane={key} />
             <span>{labels[key]}</span>

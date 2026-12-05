@@ -28,14 +28,15 @@
   color: #e6cc62;
 }
 .add {
-  width: 34px;
-  height: 34px;
+  min-height: 44px;
+  padding: 0 11px;
   border-radius: 5px;
   color: #f5d54e;
   background: #302f22;
   border: 1px solid #504c32;
-  font-size: calc(22px * var(--desk-scale, 1));
-  line-height: 1;
+  font-size: calc(13px * var(--desk-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
 }
 .card {
   border: 1px solid #494b3c;
@@ -170,6 +171,13 @@
   border: 1px solid currentColor;
   border-radius: 4px;
   text-decoration: none;
+}
+.form > .actions button {
+  min-height: 44px;
+  padding-inline: 10px;
+}
+.form > .actions .save {
+  min-width: 82px;
 }
 .form .actions {
   margin-top: 2px;

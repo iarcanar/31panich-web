@@ -24,8 +24,10 @@ export async function POST(request: Request) {
     const body = await receiptBody(request)
     const id = receiptId(body.id)
     const kind = receiptKind(body.kind)
+    const date = body.date === undefined ? receiptDay() : typeof body.date === "string" ? receiptDate(body.date) : ""
+    if (!date) throw new ReceiptError(400, "รูปแบบวันที่ไม่ถูกต้อง")
     const receipt = await changeReceipt(id, current => {
-      if (!current) return { kind, date: receiptDay() }
+      if (!current) return { kind, date }
       if (current.kind !== kind) throw new ReceiptError(409, "บิลนี้ถูกสร้างเป็นอีกประเภทแล้ว")
       return null
     })

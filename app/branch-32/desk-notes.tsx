@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DeskNote } from "@/lib/branch-32-note-types"
 import ConfirmDelete from "./confirm-delete"
+import { PhotoTrigger } from "./photo-lightbox"
 import {
-  branchPhotoTypes, branchPhotoUrl, maxBranchPhotoSize, uploadBranchPhoto, type SignedBranchPhoto,
+  branchPhotoTypes, branchPhotoUrl, maxBranchSourceSize, uploadBranchPhoto, type SignedBranchPhoto,
 } from "./desk-photo"
 import s from "./desk-notes.module.css"
 
@@ -61,8 +62,8 @@ function NoteCard({
 
   function choosePhoto(file?: File) {
     if (!file || lock.current) return
-    if (file.size > maxBranchPhotoSize) {
-      setError("กรุณาเลือกภาพขนาดไม่เกิน 15 MB")
+    if (file.size > maxBranchSourceSize) {
+      setError("กรุณาเลือกภาพขนาดไม่เกิน 25 MB")
       return
     }
     setError("")
@@ -173,7 +174,6 @@ function NoteCard({
             <label>
               หัวข้อ
               <input
-                autoFocus
                 required
                 maxLength={120}
                 value={draft.title}
@@ -190,7 +190,11 @@ function NoteCard({
               />
             </label>
             <div className={s.attachment}>
-              {draftPhoto && <img src={draftPhoto} alt="ภาพแนบโน้ต" />}
+              {draftPhoto && (
+                <PhotoTrigger src={draftPhoto} label="ภาพแนบโน้ต">
+                  <img src={draftPhoto} alt="" />
+                </PhotoTrigger>
+              )}
               {missing && note?.photo && photoDraft === undefined && (
                 <p className={s.copy}>โน้ตเดิมถูกลบแล้ว กรุณาแนบภาพใหม่หากต้องการเก็บภาพไว้ด้วย</p>
               )}
@@ -222,9 +226,9 @@ function NoteCard({
                 {!missing && <p>{note.title}</p>}
                 {!missing && <p>{note.text}</p>}
                 {!missing && (savedPhoto ? (
-                  <a className={s.attachment} href={savedPhoto} target="_blank" rel="noreferrer">
-                    <img src={savedPhoto} alt="ภาพแนบล่าสุดจากอีกเครื่อง" />
-                  </a>
+                  <PhotoTrigger className={s.attachment} src={savedPhoto} label="ภาพแนบล่าสุดจากอีกเครื่อง">
+                    <img src={savedPhoto} alt="" />
+                  </PhotoTrigger>
                 ) : <p>ข้อมูลล่าสุดไม่มีภาพแนบ</p>)}
                 <button
                   type="button"
@@ -275,9 +279,9 @@ function NoteCard({
               {preview ? (
                 draftPhoto && <div className={s.attachment}><img src={draftPhoto} alt="ภาพแนบโน้ต" /></div>
               ) : savedPhoto && (
-                <a className={s.attachment} href={savedPhoto} target="_blank" rel="noreferrer">
-                  <img src={savedPhoto} alt="เปิดภาพแนบโน้ตขนาดเต็ม" loading="lazy" />
-                </a>
+                <PhotoTrigger className={s.attachment} src={savedPhoto} label="ภาพแนบโน้ต">
+                  <img src={savedPhoto} alt="" loading="lazy" />
+                </PhotoTrigger>
               )}
               {!preview && (
                 <div className={s.actions}>
@@ -321,7 +325,7 @@ function NoteCard({
   )
 }
 
-export default function DeskNotes() {
+export default function DeskNotes({ active }: { active: boolean }) {
   const [notes, setNotes] = useState<DeskNote[]>([])
   const [newId, setNewId] = useState("")
   const [loading, setLoading] = useState(true)
@@ -374,17 +378,27 @@ export default function DeskNotes() {
     }
   }, [])
   useEffect(() => {
-    void refresh()
-    window.addEventListener("branch-32:notes", refresh)
-    window.addEventListener("focus", refresh)
-    document.addEventListener("visibilitychange", refresh)
-    return () => {
-      seq.current++
-      window.removeEventListener("branch-32:notes", refresh)
-      window.removeEventListener("focus", refresh)
-      document.removeEventListener("visibilitychange", refresh)
+    if (!active) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      if (document.hidden || timer) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void refresh()
+      }, 100)
     }
-  }, [refresh])
+    schedule()
+    window.addEventListener("branch-32:notes", schedule)
+    window.addEventListener("focus", schedule)
+    document.addEventListener("visibilitychange", schedule)
+    return () => {
+      clearTimeout(timer)
+      seq.current++
+      window.removeEventListener("branch-32:notes", schedule)
+      window.removeEventListener("focus", schedule)
+      document.removeEventListener("visibilitychange", schedule)
+    }
+  }, [active, refresh])
   return (
     <aside className={s.panel} aria-labelledby="desk-note-heading">
       <header className={s.head}>
@@ -398,7 +412,7 @@ export default function DeskNotes() {
           >
             <path d="M5 3h14v12l-6 6H5z M13 21v-6h6 M8 8h8m-8 4h5" />
           </svg>
-          Note
+          โน้ต
         </h2>
         <button
           type="button"
@@ -408,7 +422,7 @@ export default function DeskNotes() {
           disabled={!!newId}
           onClick={() => setNewId(crypto.randomUUID())}
         >
-          ＋
+          เพิ่มโน้ต
         </button>
       </header>
       {newId && (

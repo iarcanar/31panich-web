@@ -95,7 +95,7 @@ function ItemEditor({ item, mutate, close, locked }: { item: Pick<Item, "id" | "
     <form className={s.form} onSubmit={save}>
       <label>
         ชื่อรายการ
-        <input autoFocus name="label" maxLength={120} defaultValue={item.label} required />
+        <input name="label" maxLength={120} defaultValue={item.label} required />
       </label>
       <div className={s.actions}>
         <button type="submit" className={s.accent} disabled={locked}>บันทึก</button>
@@ -131,7 +131,7 @@ function NoteEditor({ note, mutate, close, locked }: { note: Note & NoteDetail; 
     <form className={s.form} onSubmit={save} autoComplete="off">
       <label>
         ชื่อแถบ
-        <input autoFocus name="title" defaultValue={note.title} maxLength={90} placeholder="เช่น เครื่องคิดเงิน" required />
+        <input name="title" defaultValue={note.title} maxLength={90} placeholder="เช่น เครื่องคิดเงิน" required />
       </label>
       <label>
         สีแถบ
@@ -164,7 +164,7 @@ function NoteEditor({ note, mutate, close, locked }: { note: Note & NoteDetail; 
   )
 }
 
-export default function OpeningPanel() {
+export default function OpeningPanel({ active }: { active: boolean }) {
   const [data, setData] = useState<OpeningState | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -210,7 +210,18 @@ export default function OpeningPanel() {
   }, [])
 
   useEffect(() => {
-    const refresh = () => { void load() }
+    if (!active) {
+      hideNotes()
+      return
+    }
+    let pending: ReturnType<typeof setTimeout> | undefined
+    const refresh = () => {
+      if (document.hidden || pending) return
+      pending = setTimeout(() => {
+        pending = undefined
+        void load()
+      }, 100)
+    }
     const visibility = () => {
       if (document.hidden) hideNotes()
       else refresh()
@@ -231,6 +242,7 @@ export default function OpeningPanel() {
     document.addEventListener("keydown", escape)
     return () => {
       clearInterval(timer)
+      clearTimeout(pending)
       if (taskDrag.current?.frame) cancelAnimationFrame(taskDrag.current.frame)
       loaded.current?.abort()
       revealing.current?.abort()
@@ -241,16 +253,16 @@ export default function OpeningPanel() {
       document.removeEventListener("pointerdown", outsideNotes)
       document.removeEventListener("keydown", escape)
     }
-  }, [hideNotes, load])
+  }, [active, hideNotes, load])
 
   useEffect(() => {
-    if (!data) return
+    if (!data || !active) return
     const transition = Date.parse(data.open ? data.resetAt : data.opensAt)
     const delay = transition - Date.now()
     if (!Number.isFinite(delay)) return
     const timer = setTimeout(load, Math.max(1000, delay + 100))
     return () => clearTimeout(timer)
-  }, [data, load])
+  }, [active, data, load])
 
   function publish() {
     if (confirmed.current) setData(queue.current.reduce((state,entry)=>preview(state,entry.control),confirmed.current))
