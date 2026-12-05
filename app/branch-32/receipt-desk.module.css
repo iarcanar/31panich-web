@@ -448,10 +448,10 @@
   border-radius: 4px;
   padding: 3px 7px;
 }
-.status[data-state="done"] {
+.status[data-state="attached"] {
   color: #bcdda6;
 }
-.status[data-state="reading"] {
+.status[data-state="syncing"] {
   color: var(--gold);
 }
 .status[data-state="failed"] {
@@ -600,6 +600,26 @@
   align-content: start;
   gap: 12px;
   min-width: 0;
+}
+.nameSuggestions {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+}
+.nameSuggestions button {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.nameSuggestions button:is(:hover, :focus-visible) {
+  outline: 1px solid currentColor;
 }
 .pair {
   display: grid;
@@ -918,7 +938,7 @@
 .shell[data-branch-theme=light] .fields .noteInput textarea {background:transparent}
 .shell[data-branch-theme=light] :is(.primary,.primary:hover){background:#f5ce4a;color:#352809}
 .shell[data-branch-theme=light] .secondaryCreate {background:#f5e5af;border-color:#c6a754;color:#51400d}
-.shell[data-branch-theme=light] .status[data-state=done]{color:#32542d}
+.shell[data-branch-theme=light] .status[data-state=attached]{color:#32542d}
 .shell[data-branch-theme=light] .status[data-state=failed],.shell[data-branch-theme=light] .error {color:#8c371e!important}
 .shell[data-branch-theme=light] .cardName .kindLabel,.shell[data-branch-theme=light] .drop>button svg {color:#69551e}
 .shell[data-branch-theme=light] .fields :is(input,textarea)::placeholder {color:#796d5c}

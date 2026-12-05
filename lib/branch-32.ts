@@ -10,9 +10,6 @@ export const receiptChannel = "branch-32:receipts:change"
 type StoredReceipt = Receipt & {
   revision: string
   imageVersion?: number
-  ocrLease?: string
-  ocrStartedAt?: number
-  ocrText?: string
 }
 
 const dev = globalThis as typeof globalThis & {
@@ -88,8 +85,8 @@ function ensureStore() {
 }
 
 export function publicReceipt(record: StoredReceipt): Receipt {
-  const { id, kind, date, customer, receiver, text, notes, imageId, createdAt, updatedAt, ocrStatus } = record
-  return { id, kind: kind ?? null, date, customer, receiver, text, notes: notes ?? "", imageId, createdAt, updatedAt, ocrStatus }
+  const { id, kind, date, customer, receiver, text, notes, imageId, createdAt, updatedAt } = record
+  return { id, kind: kind ?? null, date, customer, receiver, text, notes: notes ?? "", imageId, createdAt, updatedAt }
 }
 
 export async function listReceipts(since: string | null) {
@@ -140,7 +137,7 @@ export async function changeReceipt(
     const revision = randomUUID()
     const defaults: Receipt = {
       id, kind: null, date: "", customer: "", receiver: defaultReceiptReceiver, text: "", notes: "", imageId: "",
-      createdAt: updatedAt, updatedAt, ocrStatus: "idle",
+      createdAt: updatedAt, updatedAt,
     }
     const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }
     if (redis) {

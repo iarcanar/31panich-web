@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -11,6 +12,7 @@ import { useRouter } from "next/navigation"
 import Image from "next/image"
 import {
   defaultReceiptReceiver,
+  receiptDay,
   receiptKinds,
   type ReceiptKind,
   type Receipt,
@@ -297,12 +299,6 @@ function Login() {
     </Frame>
   )
 }
-const statusText = {
-  idle: "รอภาพบิล",
-  reading: "กำลังอ่านภาพ",
-  done: "อ่านภาพแล้ว",
-  failed: "อ่านภาพไม่สำเร็จ",
-}
 type PhotoUpload = {
   file: File
   asset?: { imageId: string; signature: string; version: number }
@@ -322,13 +318,12 @@ function Photo({
   const camera = useRef<HTMLInputElement>(null),
     picker = useRef<HTMLInputElement>(null),
     confirmedImage = useRef<HTMLImageElement>(null)
-  const [phase, setPhase] = useState<"uploading" | "reading" | null>(null),
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [drag, setDrag] = useState(false)
   const [preview, setPreview] = useState<{ url: string; attached?: string } | null>(null)
   const pendingUpload = useRef<PhotoUpload | null>(null)
   const locking = useRef(false)
-  const busy = phase !== null
   const previewUrl = preview?.url
 
   useEffect(() => () => {
@@ -340,41 +335,6 @@ function Photo({
     if (preview?.attached === receipt.imageId && img?.complete && img.naturalWidth) setPreview(null)
   }, [preview?.attached, receipt.imageId])
 
-  async function read(imageId: string) {
-    const endpoint = api + "/ocr"
-    const payload = { id: receipt.id, imageId }
-    const { receipt: next, lease } = await request<{
-      receipt: Receipt
-      lease?: string
-    }>(endpoint, "POST", payload)
-    update(next)
-    if (!lease) return
-    try {
-      const { readReceiptPhoto } = await import("./desk-ocr")
-      const text = await readReceiptPhoto(
-        api + "/photo?" + new URLSearchParams(payload),
-      )
-      if (!text.trim()) throw Error("อ่านตัวอักษรไม่ชัด")
-      const result = await request<{ receipt: Receipt }>(endpoint, "PATCH", {
-        ...payload,
-        lease,
-        text,
-      })
-      update(result.receipt)
-    } catch {
-      try {
-        const result = await request<{ receipt: Receipt }>(endpoint, "PATCH", {
-          ...payload,
-          lease,
-          failed: true,
-        })
-        update(result.receipt)
-      } catch {
-        /* An expired lease can be retried from the receipt. */
-      }
-      throw Error("อ่านภาพไม่สำเร็จ ลองถ่ายใหม่หรือพิมพ์ข้อความจากบิลได้เลย")
-    }
-  }
   function choosePhoto(file?: File) {
     if (!file || locking.current) return
     if (file.size > 15 * 1024 * 1024) {
@@ -391,7 +351,7 @@ function Photo({
     if (!prepared || locking.current) return
     locking.current = true
     setError("")
-    setPhase("uploading")
+    setBusy(true)
     try {
       await ensureCreated(receipt.id)
       if (!prepared.asset) {
@@ -416,26 +376,10 @@ function Photo({
       reportPending(receipt.id, false)
       setPreview((current) => current && { ...current, attached: next.imageId })
       update(next)
-      setPhase("reading")
-      await read(next.imageId)
     } catch (e) {
       setError(message(e))
     } finally {
-      setPhase(null)
-      locking.current = false
-    }
-  }
-  async function retry() {
-    if (locking.current) return
-    locking.current = true
-    setError("")
-    setPhase("reading")
-    try {
-      await read(receipt.imageId)
-    } catch (e) {
-      setError(message(e))
-    } finally {
-      setPhase(null)
+      setBusy(false)
       locking.current = false
     }
   }
@@ -524,9 +468,7 @@ function Photo({
           e.target.value = ""
         }}
       />
-      {(busy || receipt.ocrStatus === "reading") && (
-        <small role="status">{phase === "uploading" ? "กำลังซิงก์ภาพ…" : "กำลังอ่านภาพ…"}</small>
-      )}
+      {busy && <small role="status">กำลังซิงก์ภาพ…</small>}
       {error && (
         <p role="alert" className={s.error}>
           {error}
@@ -543,22 +485,16 @@ function Photo({
           }}>ยกเลิกภาพนี้</button>
         </div>
       )}
-      {receipt.imageId &&
-        !busy &&
-        !pendingUpload.current &&
-        (error ||
-          receipt.ocrStatus === "failed" ||
-          receipt.ocrStatus === "idle" ||
-          receipt.ocrStatus === "reading") && (
-          <button className={s.link} onClick={retry}>
-            อ่านภาพอีกครั้ง
-          </button>
-        )}
     </div>
   )
 }
+function nameKey(name: string) {
+  return name.trim().normalize("NFC").toLocaleLowerCase("th-TH")
+}
+
 function Editor({
   receipt,
+  technicianNames,
   update,
   reportDraft,
   reportPhotoPending,
@@ -566,6 +502,7 @@ function Editor({
   changeKind,
 }: {
   receipt: Receipt
+  technicianNames: string[]
   update: (r: Receipt) => void
   changeKind: () => void
   reportDraft: (id: string, draft: Partial<ReceiptFields>) => void
@@ -573,6 +510,7 @@ function Editor({
   ensureCreated: (id: string) => Promise<void>
 }) {
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
+  const [suggestNames, setSuggestNames] = useState(false)
   const pending = useRef<Partial<ReceiptFields>>({})
   const saving = useRef(false),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -624,7 +562,14 @@ function Editor({
   }
   const fields = { ...receipt, ...draft }
   const partyLabel =
-    receipt.kind === "supplier" ? "ชื่อซัพพลายเออร์" : "ชื่อลูกค้า"
+    receipt.kind === "supplier" ? "ชื่อซัพพลายเออร์" : "ชื่อช่าง / ลูกค้า"
+  const query = nameKey(fields.customer)
+  const matchingNames = suggestNames && receipt.kind === "cash" && query
+    ? technicianNames.filter((name) => {
+        const key = nameKey(name)
+        return key !== query && key.includes(query)
+      }).slice(0, 6)
+    : []
   return (
     <div className={s.editor}>
       <Photo
@@ -637,16 +582,44 @@ function Editor({
         <button className={s.kindEdit} type="button" onClick={changeKind}>
           เปลี่ยนประเภทบิล
         </button>
-        <label>
-          {partyLabel}
-          <input
-            maxLength={180}
-            value={fields.customer}
-            placeholder={"ระบุ" + partyLabel}
-            onChange={(e) => edit("customer", e.target.value)}
-            onBlur={flush}
-          />
-        </label>
+        <div
+          onBlur={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget)) return
+            setSuggestNames(false)
+            void flush()
+          }}
+        >
+          <label>
+            {partyLabel}
+            <input
+              maxLength={180}
+              value={fields.customer}
+              placeholder={"ระบุ" + partyLabel}
+              autoComplete="off"
+              onFocus={() => setSuggestNames(true)}
+              onChange={(event) => {
+                setSuggestNames(true)
+                edit("customer", event.target.value)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setSuggestNames(false)
+              }}
+            />
+          </label>
+          {matchingNames.length > 0 && (
+            <ul className={s.nameSuggestions} aria-label="ชื่อช่างที่เคยบันทึก">
+              {matchingNames.map((name) => (
+                <li key={name}>
+                  <button type="button" onClick={() => {
+                    edit("customer", name)
+                    setSuggestNames(false)
+                    void flush()
+                  }}>{name}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         <div className={s.pair}>
           <label>
             {receipt.kind === "supplier" ? "วันที่วางบิล" : "วันที่ในบิล"}
@@ -675,7 +648,7 @@ function Editor({
             value={fields.text}
             onChange={(e) => edit("text", e.target.value)}
             onBlur={flush}
-            placeholder="ข้อความจะปรากฏเมื่ออ่านภาพเสร็จ หรือพิมพ์ที่นี่ได้เลย"
+            placeholder="พิมพ์ข้อความจากบิล (ถ้ามี)"
           />
         </label>
         <label className={s.note}>
@@ -735,6 +708,17 @@ function Workspace({ userName }: { userName: string }) {
   const [rows, setRows] = useState<Receipt[]>([]),
     [open, setOpen] = useState(""),
     [visited, setVisited] = useState<Set<string>>(new Set())
+  const technicianNames = useMemo(() => {
+    const names = new Map<string, string>()
+    for (const receipt of rows) {
+      const name = receipt.customer.trim()
+      const key = nameKey(name)
+      if (receipt.kind !== "supplier" && receipt.updatedAt && key && !names.has(key)) {
+        names.set(key, name)
+      }
+    }
+    return [...names.values()]
+  }, [rows])
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [syncError, setSyncError] = useState(false)
@@ -888,9 +872,10 @@ function Workspace({ userName }: { userName: string }) {
     unconfirmed.current.set(id, kind)
     markUnsaved("create:" + id, true)
     setError("")
+    const now = new Date()
     update({
-      id, kind, date: "", customer: "", receiver: defaultReceiptReceiver, text: "",
-      notes: "", imageId: "", ocrStatus: "idle", createdAt: new Date().toISOString(), updatedAt: "",
+      id, kind, date: receiptDay(now), customer: "", receiver: defaultReceiptReceiver, text: "",
+      notes: "", imageId: "", createdAt: now.toISOString(), updatedAt: "",
     })
     openReceipt(id)
     void ensureCreated(id).catch(() => {})
@@ -964,7 +949,7 @@ function Workspace({ userName }: { userName: string }) {
           <h1>
             โต๊ะรับบิล<span>.</span>
           </h1>
-          <p>ถ่ายภาพบิล อ่านข้อความ และจัดเก็บบิลของร้าน</p>
+          <p>แนบภาพและจัดเก็บบิลของร้าน</p>
           <div className={s.createActions} aria-label="สร้างบิลใหม่">
             <button className={s.primary} onClick={() => add("cash")}><Icon name="plus"/>บิลร้าน32</button>
             <button className={s.secondaryCreate} onClick={() => add("supplier")}><Icon name="plus"/>ใบวางบิล</button>
@@ -1091,8 +1076,8 @@ function Workspace({ userName }: { userName: string }) {
                     · ผู้เซ็นรับ {summary.receiver || "—"}
                   </small>
                 </span>
-                <span className={s.status} data-state={writeError ? "failed" : creating || kindChange ? "reading" : r.ocrStatus}>
-                  {writeError ? "รอซิงก์" : creating || kindChange ? "กำลังซิงก์" : statusText[r.ocrStatus]}
+                <span className={s.status} data-state={writeError ? "failed" : creating || kindChange ? "syncing" : r.imageId ? "attached" : "idle"}>
+                  {writeError ? "รอซิงก์" : creating || kindChange ? "กำลังซิงก์" : r.imageId ? "แนบภาพแล้ว" : "รอภาพบิล"}
                 </span>
                 <span className={s.chev}>
                   <Icon name="down" />
@@ -1129,6 +1114,7 @@ function Workspace({ userName }: { userName: string }) {
                   {visited.has(r.id) && (
                     <Editor
                       receipt={visible}
+                      technicianNames={technicianNames}
                       changeKind={() => chooseKind(visible)}
                       update={update}
                       reportDraft={reportDraft}

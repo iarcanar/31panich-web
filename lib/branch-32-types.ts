@@ -6,6 +6,15 @@ export const receiptKinds = {
 export type ReceiptKind = keyof typeof receiptKinds
 export const defaultReceiptReceiver = "TEE"
 
+const bangkokReceiptDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Bangkok",
+  dateStyle: "short",
+})
+
+export function receiptDay(now = new Date()) {
+  return bangkokReceiptDate.format(now)
+}
+
 export type Receipt = {
   id: string
   kind: ReceiptKind | null
@@ -17,7 +26,6 @@ export type Receipt = {
   imageId: string
   createdAt: string
   updatedAt: string
-  ocrStatus: "idle" | "reading" | "done" | "failed"
 }
 
 export type ReceiptFields = Pick<Receipt, "date" | "customer" | "receiver" | "text" | "notes">

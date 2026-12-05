@@ -2,7 +2,7 @@ import {
   changeReceipt, listReceipts, publicReceipt, receiptBody, receiptDate, ReceiptError,
   receiptId, receiptJSON, receiptKind, receiptResponse, requireBranchUser,
 } from "@/lib/branch-32"
-import type { ReceiptFields } from "@/lib/branch-32-types"
+import { receiptDay, type ReceiptFields } from "@/lib/branch-32-types"
 
 export const dynamic = "force-dynamic"
 
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const id = receiptId(body.id)
     const kind = receiptKind(body.kind)
     const receipt = await changeReceipt(id, current => {
-      if (!current) return { kind }
+      if (!current) return { kind, date: receiptDay() }
       if (current.kind !== kind) throw new ReceiptError(409, "บิลนี้ถูกสร้างเป็นอีกประเภทแล้ว")
       return null
     })

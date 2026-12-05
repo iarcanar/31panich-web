@@ -1,7 +1,7 @@
 {
   "name": "31panich-web",
-  "version": "2.1.47",
-  "adminVersion": "1.12.11",
+  "version": "2.1.48",
+  "adminVersion": "1.12.12",
   "private": true,
   "scripts": {
     "dev": "rimraf .next && next dev --turbopack",
@@ -21,8 +21,7 @@
     "next": "^16.2.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "sharp": "^0.34.5",
-    "tesseract.js": "7.0.0"
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@types/jsbarcode": "^3.11.4",

@@ -83,7 +83,7 @@ export async function PATCH(request: Request) {
     const receipt = await changeReceipt(id, current => {
       if (!current) throw new ReceiptError(404, "ไม่พบบิลนี้")
       if (current.imageId === imageId) return null
-      return { imageId, imageVersion: version, ocrStatus: "idle", ocrLease: undefined, ocrStartedAt: undefined }
+      return { imageId, imageVersion: version }
     })
     return receiptJSON({ receipt: publicReceipt(receipt) })
   } catch (error) {
