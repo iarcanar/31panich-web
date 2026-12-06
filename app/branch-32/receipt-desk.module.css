@@ -422,6 +422,14 @@
   align-items: center;
   padding: 2px 5px 2px 3px;
 }
+.receiptTotal {
+  flex: none;
+  color: var(--gold);
+  font-size: calc(13px * var(--desk-scale, 1));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .receiptThumb {
   display: grid;
   flex: none;
@@ -621,6 +629,25 @@
   align-content: start;
   gap: 12px;
   min-width: 0;
+}
+.totalEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 7px;
+}
+.totalEntry input,
+.totalEntry button {
+  min-height: 44px;
+}
+.totalEntry button {
+  justify-content: center;
+  margin: 0;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.totalEntry p {
+  grid-column: 1 / -1;
 }
 .nameSuggestions {
   display: grid;

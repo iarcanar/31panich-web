@@ -17,6 +17,7 @@ import {
   offsetReceiptDay,
   receiptDay,
   receiptKinds,
+  receiptTotalMaxLength,
   type ReceiptKind,
   type Receipt,
   type ReceiptFields,
@@ -36,6 +37,7 @@ const loadPanel = () => <p className={s.panelLoading} role="status">กำลั
 const OpeningPanel = dynamic(() => import("./opening-panel"), { loading: loadPanel })
 const DeskNotes = dynamic(() => import("./desk-notes"), { loading: loadPanel })
 const pendingFields = ["create:", "kind:", "fields:", "photo:"] as const
+const totalFormat = new Intl.NumberFormat("th-TH")
 
 const longDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" })
 function dateForBill(receipt: Receipt) {
@@ -532,6 +534,13 @@ function nameKey(name: string) {
   return name.trim().normalize("NFC").toLocaleLowerCase("th-TH")
 }
 
+function parseTotalInput(value: string) {
+  const latin = value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - "๐".charCodeAt(0)))
+  if (!/^(?:[0-9]*|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(latin)) return null
+  const total = latin.replaceAll(",", "").replace(/^0+(?=[0-9])/, "")
+  return total.length <= receiptTotalMaxLength ? total : null
+}
+
 function Editor({
   receipt,
   technicianNames,
@@ -556,6 +565,7 @@ function Editor({
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
   const [suggestNames, setSuggestNames] = useState(false)
   const [finishing, setFinishing] = useState(false)
+  const [totalError, setTotalError] = useState(false)
   const pending = useRef<Partial<ReceiptFields>>({})
   const saving = useRef<Promise<boolean> | null>(null),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -603,6 +613,7 @@ function Editor({
     return saving.current
   }
   async function finishEdit() {
+    if (finishing || totalError) return
     setFinishing(true)
     try {
       if (await flush()) await finish()
@@ -680,6 +691,41 @@ function Editor({
             </ul>
           )}
         </div>
+        <div className={s.totalEntry}>
+          <label>
+            ยอดรวม (บาท)
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              enterKeyHint="done"
+              autoComplete="off"
+              placeholder="0"
+              value={fields.total}
+              aria-invalid={totalError || undefined}
+              aria-describedby={totalError ? "total-error-" + receipt.id : undefined}
+              onChange={(event) => {
+                const total = parseTotalInput(event.target.value)
+                setTotalError(total === null)
+                if (total !== null) edit("total", total)
+              }}
+              onBlur={flush}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                void finishEdit()
+              }}
+            />
+          </label>
+          <button type="button" className={s.primary} onClick={finishEdit} disabled={finishing || totalError}>
+            {finishing ? "กำลังบันทึก…" : "บันทึกบิล"}
+          </button>
+          {totalError && (
+            <p id={"total-error-" + receipt.id} className={s.error} role="alert">
+              กรอกยอดรวมเป็นตัวเลขเต็มบาทไม่เกิน 12 หลัก
+            </p>
+          )}
+        </div>
         <div className={s.pair}>
           <label>
             {receipt.kind === "supplier" ? "วันที่วางบิล" : "วันที่ในบิล"}
@@ -728,7 +774,7 @@ function Editor({
         </label>
         <div className={s.save}>
           <span role="status">{state || "บันทึกอัตโนมัติ"}</span>
-          <button type="button" onClick={finishEdit} disabled={finishing}>
+          <button type="button" onClick={finishEdit} disabled={finishing || totalError}>
             <Icon name="check" />
             เสร็จสิ้น
           </button>
@@ -1049,7 +1095,7 @@ function Workspace({ userName }: { userName: string }) {
     markUnsaved("create:" + id, true)
     setError("")
     update({
-      id, kind, date, customer: "", receiver: defaultReceiptReceiver, text: "",
+      id, kind, date, customer: "", total: "", receiver: defaultReceiptReceiver, text: "",
       notes: "", imageId: "", createdAt: now.toISOString(), updatedAt: "",
     })
     openReceipt(id)
@@ -1279,6 +1325,7 @@ function Workspace({ userName }: { userName: string }) {
                     <strong>{title}</strong>
                     {description && <small>{description}</small>}
                   </span>
+                  {r.total && <span className={s.receiptTotal}>{totalFormat.format(Number(r.total))} บาท</span>}
                   {(writeError || creating || kindChange) && (
                     <span className={s.status} data-state={writeError ? "failed" : "syncing"}>
                       {writeError ? "รอซิงก์" : "กำลังซิงก์"}

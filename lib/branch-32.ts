@@ -7,7 +7,8 @@ import { defaultReceiptReceiver, receiptKinds, type Receipt, type ReceiptKind } 
 export const receiptKey = "branch-32:receipts:v1"
 export const receiptChannel = "branch-32:receipts:change"
 
-type StoredReceipt = Receipt & {
+type StoredReceipt = Omit<Receipt, "total"> & {
+  total?: string
   revision: string
   imageVersion?: number
 }
@@ -88,8 +89,8 @@ function ensureStore() {
 }
 
 export function publicReceipt(record: StoredReceipt): Receipt {
-  const { id, kind, date, customer, receiver, text, notes, imageId, createdAt, updatedAt } = record
-  return { id, kind: kind ?? null, date, customer, receiver, text, notes: notes ?? "", imageId, createdAt, updatedAt }
+  const { id, kind, date, customer, total, receiver, text, notes, imageId, createdAt, updatedAt } = record
+  return { id, kind: kind ?? null, date, customer, total: total ?? "", receiver, text, notes: notes ?? "", imageId, createdAt, updatedAt }
 }
 
 export async function listReceipts(since: string | null) {
@@ -171,7 +172,7 @@ export async function changeReceipt(
     const updatedAt = new Date(Math.max(Date.now(), current ? Date.parse(current.updatedAt) + 1 : 0)).toISOString()
     const revision = randomUUID()
     const defaults: Receipt = {
-      id, kind: null, date: "", customer: "", receiver: defaultReceiptReceiver, text: "", notes: "", imageId: "",
+      id, kind: null, date: "", customer: "", total: "", receiver: defaultReceiptReceiver, text: "", notes: "", imageId: "",
       createdAt: updatedAt, updatedAt,
     }
     const next: StoredReceipt = { ...(current ?? defaults), ...fields, updatedAt, revision }
