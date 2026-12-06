@@ -560,7 +560,7 @@ function Editor({
   reportPhotoPending: (id: string, pending: boolean) => void
   ensureCreated: (id: string) => Promise<void>
   followDate: (receipt: Receipt) => void
-  finish: () => Promise<void>
+  finish: (restoreKeyboardFocus: boolean) => Promise<void>
 }) {
   const [draft, setDraft] = useState<Partial<ReceiptFields>>({})
   const [suggestNames, setSuggestNames] = useState(false)
@@ -612,11 +612,11 @@ function Editor({
     })
     return saving.current
   }
-  async function finishEdit() {
+  async function finishEdit(restoreKeyboardFocus: boolean) {
     if (finishing || totalError) return
     setFinishing(true)
     try {
-      if (await flush()) await finish()
+      if (await flush()) await finish(restoreKeyboardFocus)
     } catch (issue) {
       setError(message(issue))
     } finally {
@@ -713,11 +713,11 @@ function Editor({
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.nativeEvent.isComposing) return
                 event.preventDefault()
-                void finishEdit()
+                void finishEdit(window.matchMedia("(pointer: fine)").matches)
               }}
             />
           </label>
-          <button type="button" className={s.primary} onClick={finishEdit} disabled={finishing || totalError}>
+          <button type="button" className={s.primary} onClick={(event) => void finishEdit(event.detail === 0)} disabled={finishing || totalError}>
             {finishing ? "กำลังบันทึก…" : "บันทึกบิล"}
           </button>
           {totalError && (
@@ -774,7 +774,7 @@ function Editor({
         </label>
         <div className={s.save}>
           <span role="status">{state || "บันทึกอัตโนมัติ"}</span>
-          <button type="button" onClick={finishEdit} disabled={finishing || totalError}>
+          <button type="button" onClick={(event) => void finishEdit(event.detail === 0)} disabled={finishing || totalError}>
             <Icon name="check" />
             เสร็จสิ้น
           </button>
@@ -1054,7 +1054,7 @@ function Workspace({ userName }: { userName: string }) {
     setOpen(id)
     requestAnimationFrame(() => document.getElementById("summary-" + id)?.focus())
   }
-  async function finishReceipt(id: string) {
+  async function finishReceipt(id: string, restoreKeyboardFocus: boolean) {
     await ensureCreated(id)
     if (pendingFields.some((prefix) => unsaved.current.has(prefix + id))) {
       throw Error("บิลยังซิงก์ไม่เสร็จ กรุณารอหรือกดลองซิงก์อีกครั้ง")
@@ -1062,7 +1062,9 @@ function Workspace({ userName }: { userName: string }) {
     setEditing((previous) => new Set([...previous].filter((entry) => entry !== id)))
     if (openReceiptId.current === id) {
       setOpen("")
-      requestAnimationFrame(() => document.getElementById("summary-" + id)?.focus({ preventScroll: true }))
+      if (restoreKeyboardFocus) {
+        requestAnimationFrame(() => document.getElementById("edit-" + id)?.focus({ preventScroll: true }))
+      }
     }
   }
   function ensureCreated(id: string): Promise<void> {
@@ -1334,6 +1336,7 @@ function Workspace({ userName }: { userName: string }) {
                 </button>
                 {r.updatedAt && !(isEditing && expanded) && (
                   <button
+                    id={"edit-" + r.id}
                     type="button"
                     className={s.editReceipt}
                     aria-label={"แก้ไข " + title}
@@ -1381,7 +1384,7 @@ function Workspace({ userName }: { userName: string }) {
                       reportPhotoPending={(id, pending) => markUnsaved("photo:" + id, pending)}
                       ensureCreated={ensureCreated}
                       followDate={followDate}
-                      finish={() => finishReceipt(r.id)}
+                      finish={(restoreKeyboardFocus) => finishReceipt(r.id, restoreKeyboardFocus)}
                     />
                   ) : expanded && (receiverLabel || text || note) && (
                     <div className={s.readReceipt}>
