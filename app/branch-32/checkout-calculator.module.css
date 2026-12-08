@@ -100,10 +100,11 @@
 .cashHead { min-height: 20px; }
 .cashHead h4 { color: var(--ink); font-size: 13px; font-weight: 650; }
 .cashHead span { color: var(--soft); font-size: 12px; overflow-wrap: anywhere; }
-.cashNotes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.cashNotes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .cashNotes button, .customCash button { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; font-weight: 650; }
 .cashNotes button { background: color-mix(in srgb, var(--panel), var(--ink) 6%); }
 .cashNotes button[aria-pressed=true], .customCash button { color: var(--accent); border-color: var(--accent); }
+.cashNotes button:disabled { opacity: .55; }
 .customCash:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 4px; margin-top: 4px; }
 .customCash input { min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--panel), #000 18%); font-size: 16px; }
 .customCash input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }

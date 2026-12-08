@@ -20,7 +20,7 @@ const keys: ReadonlyArray<[CheckoutKey, string, string?]> = [
 ]
 
 const cashNotes = ["1000", "500", "100"] as const
-type CashPayment = { method: "" | typeof cashNotes[number] | "custom"; custom: string }
+type CashPayment = { method: "" | typeof cashNotes[number] | "custom" | "transfer"; custom: string }
 const emptyCash: CashPayment = { method: "", custom: "" }
 const cashAmountPattern = /^\d{0,16}(?:\.\d{0,2})?$/
 const mobileCalculator = "(max-width: 699px)"
@@ -32,7 +32,7 @@ function updateGroupFade(element: HTMLOListElement) {
 function readCash(key: string): CashPayment {
   try {
     const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as CashPayment | null
-    if (saved && (saved.method === "" || saved.method === "custom" || cashNotes.includes(saved.method)) &&
+    if (saved && (saved.method === "" || saved.method === "custom" || saved.method === "transfer" || cashNotes.includes(saved.method)) &&
         typeof saved.custom === "string" && cashAmountPattern.test(saved.custom)) return saved
   } catch {
     // The cash controls can still be used without browser storage.
@@ -173,7 +173,9 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const snapshot = useMemo(() => amounts ? JSON.stringify(amounts) : "", [amounts])
   const currentSnapshot = useRef(snapshot)
   const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
-  const received = cash.method === "custom" ? cash.custom : cash.method
+  const transferAmount = due !== null && Number(due) > 0 ? due : ""
+  const isTransfer = cash.method === "transfer"
+  const received = isTransfer ? transferAmount : cash.method === "custom" ? cash.custom : cash.method
   const currentReceived = useRef(received)
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
   const mirrorView = useMemo<MirrorView>(() => !open || showHistory ? { view: "paused" } : closedDisplay ?? {
@@ -196,6 +198,10 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const pending = attempt && !wasClosed(ledger, attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
   const alreadyClosed = lockedDraft && !pending
+  const hasReceived = Number(received) > 0
+  const needsReceived = !!amounts && !pending && !alreadyClosed && !hasReceived
+  const canCloseout = !alreadyClosed && (!!pending || (!!amounts && hasReceived))
+  const cashHeading = needsReceived ? (isTransfer ? "ยอดโอนต้องมากกว่าศูนย์" : "ระบุเงินรับก่อนปิดยอด") : "รับเงิน"
 
   useLayoutEffect(() => {
     currentSnapshot.current = snapshot
@@ -413,7 +419,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   async function closeout() {
     const submitted = pending ? attemptAmounts(pending) : amounts
-    if (!submitted || alreadyClosed || savingRef.current) return
+    if (!canCloseout || !submitted || savingRef.current) return
     focusCalculator()
     if (submitted.length > checkoutGroupLimit) {
       setSaveError("รายการเกิน 2,000 ชุด กรุณาแบ่งยอด")
@@ -531,11 +537,12 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
                 {change && <><span>{change.short ? "ขาดอีก" : "เงินทอน"}</span><strong>{change.amount}</strong></>}
               </div>
             </div>
-            <section className={styles.cash} aria-label="จ่ายด้วยแบงค์">
+            <section className={styles.cash} aria-label="รับชำระเงิน">
               <div className={styles.cashHead}>
-                <h4>จ่ายด้วยแบงค์</h4>
+                <h4 id="checkout-cash-heading">{cashHeading}</h4>
                 <div className={styles.cashAmounts}>
-                  {canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
+                  {isTransfer && transferAmount && <span>ยอดโอน ฿{groupDigits(transferAmount)}</span>}
+                  {!isTransfer && canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
                   {cash.method === "custom" && !customCashOpen && /\d/.test(received) && <span>รับ ฿{groupDigits(received)}</span>}
                 </div>
               </div>
@@ -555,6 +562,11 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
                     })
                     cashInput.current?.focus()
                   }}>ใส่เอง</button>
+                <button type="button" aria-pressed={isTransfer} disabled={!transferAmount} onClick={() => {
+                  setCustomCashOpen(false)
+                  updateCash({ ...cash, method: "transfer" })
+                  focusCalculator()
+                }}>โอนเงิน</button>
               </div>
               <form id="checkout-custom-cash" className={styles.customCash} hidden={!customCashOpen} onSubmit={(event) => {
                 event.preventDefault()
@@ -600,8 +612,9 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               ))}
             </div>
             <div className={styles.actions}>
-              <button type="button" className={styles.finish} disabled={(!amounts && !pending) || saving || alreadyClosed} onClick={closeout}>
-                {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : pending && !lockedDraft ? "ลองปิดยอดเดิม" : "ปิดยอด"}
+              <button type="button" className={styles.finish} disabled={!canCloseout || saving}
+                aria-describedby={needsReceived ? "checkout-cash-heading" : undefined} onClick={closeout}>
+                {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : pending ? "ลองปิดยอดเดิม" : "ปิดยอด"}
               </button>
               <button type="button" className={styles.add} disabled={!canAdd || lockedDraft} onClick={addGroup}
                 title="กด Enter สองครั้งเพื่อรวมยอด">รวม</button>
