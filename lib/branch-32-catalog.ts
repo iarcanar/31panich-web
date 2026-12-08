@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { redis } from "@/lib/blob-store"
 import { ReceiptError } from "./branch-32"
 import {
-  catalogPageSize, defaultCatalogCategories, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName,
+  catalogBarcodePreview, catalogPageSize, defaultCatalogCategories, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName,
   stockKinds, validCatalogBarcode, validCatalogPrice, validCatalogQuantity,
   type CatalogCategory, type CatalogPage, type CatalogProduct, type CatalogUnits, type StockKind,
 } from "./branch-32-catalog-types"
@@ -176,7 +176,10 @@ export async function listCatalogProducts(offset: number): Promise<CatalogPage> 
       .slice(offset, offset + catalogPageSize + 1)
   }
   return {
-    products: products.slice(0, catalogPageSize).map(({ id, code, name, categoryId, updatedAt }) => ({ id, code, name, categoryId, updatedAt })),
+    products: products.slice(0, catalogPageSize).map(({ id, code, name, categoryId, updatedAt, units }) => {
+      const barcode = units.sales.find((sale) => sale.barcode)?.barcode
+      return { id, code, name, categoryId, updatedAt, barcodePreview: barcode ? catalogBarcodePreview(barcode) : undefined }
+    }),
     nextOffset: products.length > catalogPageSize ? offset + catalogPageSize : null,
   }
 }

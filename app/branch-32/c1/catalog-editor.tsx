@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import {
-  maxCatalogBarcodeLength, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName, stockKinds, validCatalogBarcode, validCatalogPrice,
+  catalogBarcodePreview, maxCatalogBarcodeLength, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName, stockKinds, validCatalogBarcode, validCatalogPrice,
   validCatalogQuantity, type CatalogCategory, type CatalogMeasure, type CatalogProduct, type CatalogUnit,
   type CatalogUnits, type StockKind,
 } from "@/lib/branch-32-catalog-types"
@@ -34,12 +34,18 @@ function MeasureFields({ measure, onChange, stockUnit, stockKind }: {
   </div>
 }
 
-function BarcodeField({ sale, onChange }: { sale: CatalogUnit; onChange: (barcode: string) => void }) {
-  return <label>บาร์โค้ดหรือ QR ของหน่วยนี้
+function BarcodeField({ sale, onChange, collapse = false }: {
+  sale: CatalogUnit; onChange: (barcode: string) => void; collapse?: boolean
+}) {
+  const field = <label>บาร์โค้ดหรือ QR ของหน่วยนี้
     <input maxLength={maxCatalogBarcodeLength} value={sale.barcode} autoCapitalize="off" autoComplete="off" spellCheck={false}
       onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }}
       onChange={(event) => onChange(event.target.value)} />
   </label>
+  return collapse ? <details className={s.advanced}>
+    <summary>แก้ไขบาร์โค้ด {sale.barcode && <code>{catalogBarcodePreview(sale.barcode)}</code>}</summary>
+    {field}
+  </details> : field
 }
 
 export default function CatalogEditor({ categories, draft, wizard, onClose, onCopy, onSaved, onCategorySaved }: {
@@ -62,7 +68,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
     return { ...source.units, sales: source.units.sales.map((sale, i) => ({ ...sale, barcode: i === 0 ? scanned ?? "" : "" })) }
   })
   const initialUnits = useRef(units)
-  const [step, setStep] = useState<"photo" | "details" | "prices">("photo")
+  const [step, setStep] = useState<"photo" | "details" | "prices">(product ? "details" : "photo")
   const [unitEdit, setUnitEdit] = useState<{ index: number; unit: CatalogUnit } | null>(null)
   const [checking, setChecking] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
@@ -242,8 +248,10 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
     (!unitEdit.unit.barcode.trim() || validCatalogBarcode(normalizeCatalogBarcode(unitEdit.unit.barcode))))
   const canAdvance = editingUnit ? unitReady : step === "photo" || detailsReady
   const title = wizard
-    ? step === "photo" ? "รูปสินค้า" : step === "prices" ? "ราคาขาย" : editingUnit ? "หน่วยขายเพิ่มเติม" : "ข้อมูลสินค้าและหน่วย"
+    ? step === "photo" ? "รูปสินค้า" : step === "prices" ? "ราคาขาย" : editingUnit ? "หน่วยขายเพิ่มเติม" : product ? "แก้ไขสินค้า" : "ข้อมูลสินค้าและหน่วย"
     : template ? "แก้ไขแม่แบบประเภทสินค้า" : product ? "แก้ไขสินค้า" : "สินค้าใหม่"
+  const productName = template ? "" : name.trim()
+  const previewCode = units ? units.sales.find(({ barcode }) => barcode)?.barcode : scanned
   const stockFields = units && <>
     <div className={s.unitSection}>
       <h3>หน่วยสต็อก</h3>
@@ -281,15 +289,17 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
     <section className={wizard ? s.stepPanel : s.panel} aria-labelledby="catalog-form">
       {wizard && <p className={s.stepLabel}>ขั้นที่ {step === "photo" ? 2 : step === "details" ? 3 : 4} / 4</p>}
       <div className={s.panelHead}>
-        <h2 id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{title}</h2>
-        {source && <button type="button" className={s.textButton} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
-        {!wizard && <button type="button" className={s.textButton} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
+        <h2 className={productName ? s.itemHeading : undefined} id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{productName || title}</h2>
+        {source && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
+        {!wizard && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
       </div>
-      {product && (!wizard || step === "photo") && <div className={s.actions}>
-        <p className={s.status}>รหัสสินค้า <code>{product.code}</code></p>
-        <button type="button" className={s.textButton} onClick={() => onCopy(product)} disabled={preparing || saving}>เพิ่มสินค้าคล้ายกัน</button>
+      {productName && <h3 className={s.formStage}>{title}</h3>}
+      {previewCode && <p className={s.status}>บาร์โค้ด <code>{catalogBarcodePreview(previewCode)}</code></p>}
+      {product && (!wizard || step === "photo" || step === "details" && !editingUnit) && <div className={s.actions}>
+        {wizard && step === "details" && <button type="button" className={s.outline} onClick={() => moveTo("photo")} disabled={checking || saving}>แก้ไขรูปสินค้า</button>}
+        <button type="button" className={s.outline} onClick={() => onCopy(product)} disabled={preparing || checking || saving}>เพิ่มสินค้าคล้ายกัน</button>
+        <details className={s.internalCode}><summary>รหัส C1</summary><code>{product.code}</code></details>
       </div>}
-      {scanned && !wizard && <p className={s.status}>บาร์โค้ดใหม่ <code>{scanned}</code></p>}
       {template && <p className={s.muted}>ค่าเริ่มต้นนี้ใช้เมื่อเลือกแม่แบบสำหรับสินค้า</p>}
       <form className={wizard ? s.stepForm : undefined} onSubmit={(event) => {
         if (wizard && step !== "prices") {
@@ -319,7 +329,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
               <div className={s.unitSection}>
                 <div className={s.panelHead}>
                   <h3>หน่วยขาย</h3>
-                  <button type="button" className={s.textButton} disabled={units.sales.length >= maxCatalogSalesUnits}
+                  <button type="button" className={s.outline} disabled={units.sales.length >= maxCatalogSalesUnits}
                     onClick={() => {
                       setError("")
                       if (wizard) setUnitEdit({ index: units.sales.length, unit: { ...blankSale } })
@@ -338,9 +348,9 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
                     <MeasureFields measure={sale} stockUnit={units.stockUnit} stockKind={units.stockKind} onChange={update} />
                     {!template && <div className={s.fields}>
                       {!wizard && <NumberField label="ราคาขาย (บาท)" value={sale.price} onChange={(price) => update({ price })} />}
-                      <BarcodeField sale={sale} onChange={(barcode) => update({ barcode })} />
+                      <BarcodeField sale={sale} collapse={!!product} onChange={(barcode) => update({ barcode })} />
                     </div>}
-                    {units.sales.length > 1 && <button type="button" className={s.textButton}
+                    {units.sales.length > 1 && <button type="button" className={s.outline}
                       onClick={() => setUnits({ ...units, sales: units.sales.filter((_, i) => i !== index) })}>เอาหน่วยนี้ออก</button>}
                   </fieldset>
                 })}
@@ -350,8 +360,9 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
           {wizard && unitEdit && units && <div className={s.unitSection}>
             <MeasureFields measure={unitEdit.unit} stockUnit={units.stockUnit} stockKind={units.stockKind}
               onChange={(measure) => setUnitEdit({ ...unitEdit, unit: { ...unitEdit.unit, ...measure } })} />
-            <BarcodeField sale={unitEdit.unit} onChange={(barcode) => setUnitEdit({ ...unitEdit, unit: { ...unitEdit.unit, barcode } })} />
-            {unitEdit.index < units.sales.length && <button type="button" className={s.textButton} onClick={() => {
+            <BarcodeField sale={unitEdit.unit} collapse={!!product && unitEdit.index < units.sales.length}
+              onChange={(barcode) => setUnitEdit({ ...unitEdit, unit: { ...unitEdit.unit, barcode } })} />
+            {unitEdit.index < units.sales.length && <button type="button" className={s.outline} onClick={() => {
               setUnits({ ...units, sales: units.sales.filter((_, index) => index !== unitEdit.index) })
               setUnitEdit(null)
               setError("")
@@ -380,7 +391,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
                     onChange={(event) => { void attach(event.target.files?.[0]); event.target.value = "" }} /></label>
                   <label className={s.outline + " " + s.capture}>ถ่ายรูป<input className={s.visuallyHidden} type="file" accept="image/*" capture="environment" disabled={preparing}
                     onChange={(event) => { void attach(event.target.files?.[0]); event.target.value = "" }} /></label>
-                  {(photo || product?.photo && !removePhoto) && <button type="button" disabled={preparing} className={s.textButton}
+                  {(photo || product?.photo && !removePhoto) && <button type="button" disabled={preparing} className={s.outline}
                     onClick={() => { setPhoto(null); setRemovePhoto(true); uploaded.current = null; setPhotoError("") }}>เอารูปออก</button>}
                 </div>
                 <p className={s.muted}>{preparing ? "กำลังย่อรูป…" : photo

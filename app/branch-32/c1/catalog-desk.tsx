@@ -116,7 +116,7 @@ export default function CatalogDesk() {
   }
 
   function finish(product: CatalogProduct) {
-    setNotice("บันทึก " + product.name + " แล้ว · " + product.code)
+    setNotice("บันทึก " + product.name + " แล้ว")
     setEditor(null)
     setCopySource(null)
     setMobileView("choose")
@@ -164,11 +164,13 @@ export default function CatalogDesk() {
             {(!guidedEntry || mobileView !== "products") && <section className={guidedEntry ? s.stepPanel : s.panel} aria-labelledby="catalog-scan">
               {guidedEntry && <p className={s.stepLabel}>ขั้นที่ 1 / 4</p>}
               <div className={s.panelHead}>
-                <h2 id="catalog-scan">{guidedEntry ? "บาร์โค้ดสินค้า" : "สแกนบาร์โค้ด"}</h2>
-                {guidedEntry && mobileView !== "choose" && <button type="button" className={s.textButton}
+                <h2 className={copySource ? s.itemHeading : undefined} id="catalog-scan">
+                  {copySource?.name ?? (guidedEntry ? "บาร์โค้ดสินค้า" : "สแกนบาร์โค้ด")}
+                </h2>
+                {guidedEntry && mobileView !== "choose" && <button type="button" className={s.outline}
                   disabled={busy} onClick={() => { setMobileView("choose"); setCamera(false); setError("") }}>ย้อนกลับ</button>}
               </div>
-              {copySource && <p className={s.muted}>เพิ่มสินค้าคล้าย “{copySource.name}” กรุณาใช้บาร์โค้ดใหม่</p>}
+              {copySource && <p className={s.muted}>เพิ่มสินค้าคล้ายกัน · ใช้บาร์โค้ดใหม่</p>}
               {(!guidedEntry || mobileView === "typing") && <form className={s.scan} onSubmit={(event) => { event.preventDefault(); void openLookup(barcode) }}>
                 <input ref={scanInput} aria-label="บาร์โค้ดหรือรหัส C1" placeholder="ยิงสแกน หรือพิมพ์ตัวเลข"
                   type="text" enterKeyHint="search" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={maxCatalogBarcodeLength}
@@ -180,23 +182,23 @@ export default function CatalogDesk() {
                   setError(""); setMobileView("camera"); setCamera(true)
                 }}>ใช้กล้องสแกนบาร์โค้ด / QR</button>
                 {guidedEntry && <button type="button" className={s.outline} onClick={() => { setError(""); setMobileView("typing") }}>พิมพ์รหัสหรือใช้เครื่องยิง</button>}
-                <button type="button" className={s.textButton} disabled={busy} onClick={() => {
+                <button type="button" className={s.outline} disabled={busy} onClick={() => {
                   setNotice(""); setError(""); setCamera(false); setBarcode("")
                   setEditor({ kind: "product", id: crypto.randomUUID(), source: copySource ?? undefined })
                 }}>เพิ่มสินค้าที่ไม่มีบาร์โค้ด</button>
               </div>}
               {camera && <CatalogCamera onScan={onScan} onClose={() => { setCamera(false); setMobileView("choose") }} />}
-              {(copySource || mobile && mobileView === "choose") && <button type="button" className={s.registryLink + " " + s.textButton}
+              {(copySource || mobile && mobileView === "choose") && <button type="button" className={s.registryLink + " " + s.outline}
                 disabled={busy} onClick={copySource ? discardCopy : () => { setError(""); setMobileView("products") }}>
-                {copySource ? "ยกเลิกการเพิ่ม" : "ดูสินค้าที่บันทึกแล้ว"}
+                {copySource ? "ยกเลิกการเพิ่ม" : "แก้ไขสินค้า"}
               </button>}
             </section>}
             {(!guidedEntry || mobileView === "products") && <section className={mobile ? s.stepPanel : s.panel} aria-labelledby="catalog-recent">
               <div className={s.panelHead}>
                 <h2 id="catalog-recent">สินค้าที่บันทึกแล้ว</h2>
-                {mobile && <button type="button" className={s.textButton} disabled={busy}
+                {mobile && <button type="button" className={s.outline} disabled={busy}
                   onClick={() => { setError(""); setMobileView("choose") }}>กลับไปสแกน</button>}
-                <button type="button" className={s.textButton} aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>แม่แบบประเภทสินค้า</button>
+                <button type="button" className={s.outline} aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>แม่แบบประเภทสินค้า</button>
               </div>
               {showCategories && (
                 <div className={s.templates}>
@@ -209,10 +211,17 @@ export default function CatalogDesk() {
               {!data.products.length && <p className={s.muted}>เมื่อบันทึกสินค้าแล้ว รายการจะปรากฏที่นี่</p>}
               <ul className={s.products}>
                 {data.products.map((product) => (
-                  <li key={product.id}><button type="button" disabled={busy} onClick={() => void openLookup(product.id, true)}>
-                    <span><strong>{product.name}</strong><small>{data.categories.find(({ id }) => id === product.categoryId)?.name}</small></span>
-                    <code>{product.code}</code>
-                  </button></li>
+                  <li key={product.id}>
+                    <button type="button" disabled={busy} aria-label={"แก้ไขสินค้า " + product.name}
+                      onClick={() => void openLookup(product.id, true)}>
+                      <span className={s.productInfo}>
+                        <strong>{product.name}</strong>
+                        <small>{data.categories.find(({ id }) => id === product.categoryId)?.name}</small>
+                        {product.barcodePreview && <small>บาร์โค้ด <code>{product.barcodePreview}</code></small>}
+                      </span>
+                      <span className={s.editAction} aria-hidden="true">แก้ไขสินค้า</span>
+                    </button>
+                  </li>
                 ))}
               </ul>
               {data.nextOffset !== null && <button type="button" className={s.outline} disabled={busy} onClick={() => void more()}>ดูเพิ่ม</button>}

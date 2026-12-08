@@ -21,7 +21,7 @@ export type CatalogProduct = {
   photo?: BranchPhoto
   updatedAt: string
 }
-export type CatalogSummary = Pick<CatalogProduct, "id" | "code" | "name" | "categoryId" | "updatedAt">
+export type CatalogSummary = Pick<CatalogProduct, "id" | "code" | "name" | "categoryId" | "updatedAt"> & { barcodePreview?: string }
 export type CatalogPage = { products: CatalogSummary[]; nextOffset: number | null }
 
 const categorySeeds: Array<[string, string, StockKind, string, string, string, Array<[string, string]>]> = [
@@ -50,6 +50,11 @@ export const defaultCatalogCategories: CatalogCategory[] = categorySeeds.map(
 export const maxCatalogSalesUnits = 8
 export const maxCatalogBarcodeLength = 512
 export const catalogPageSize = 18
+
+export function catalogBarcodePreview(value: string) {
+  const characters = Array.from(value)
+  return characters.length > 4 ? characters.slice(0, 4).join("") + "…" : value
+}
 
 export function normalizeCatalogName(value: string) {
   return value.trim().replace(/[ \t\r\n\f\v]+/g, " ").replace(/[A-Z]/g, (letter) => letter.toLowerCase())

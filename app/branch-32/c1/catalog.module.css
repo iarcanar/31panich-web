@@ -36,7 +36,7 @@
 }
 
 .back, .textButton { color: var(--accent); }
-.back { font-size: .9rem; }
+.back { font-size: 1rem; }
 .back:hover, .textButton:hover { text-decoration: underline; text-underline-offset: .22em; }
 .title { margin-block: 1.5rem 1rem; }
 .title h1 { font-weight: 750; font-size: clamp(1.6rem, 5vw, 2.45rem); line-height: 1.15; }
@@ -68,7 +68,7 @@
 .stepPanel h2:focus { outline: none; }
 .stepPanel h3, .stepPanel legend { font-weight: 680; }
 .stepPanel p:not(.stepLabel) { margin-block: .55rem; }
-.stepLabel { color: var(--accent); font-size: .82rem; margin-bottom: .35rem; }
+.stepLabel { color: var(--accent); font-size: .9rem; margin-bottom: .35rem; }
 .choices { display: grid; gap: .65rem; margin-top: 1rem; }
 .registryLink { align-self: start; margin-top: 1rem; }
 .stepForm { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -82,9 +82,10 @@
 }
 .stepForm > :is(.editor, .error) { margin-bottom: .85rem; }
 .advanced { border: 1px solid var(--line); border-radius: .5rem; padding: .65rem .7rem; }
-.advanced summary { cursor: pointer; font-size: .91rem; }
+.advanced summary { cursor: pointer; font-size: 1rem; }
 .advanced summary small { color: var(--muted); margin-inline-start: .3rem; }
 .advanced .unitSection { margin-top: .65rem; }
+.advanced[open] > label { margin-top: .6rem; }
 .unitRow, .priceRow {
   display: flex;
   justify-content: space-between;
@@ -100,16 +101,26 @@
 .unitRow small, .priceRow small { color: var(--muted); }
 .priceList, .photoStep { display: grid; gap: .6rem; min-width: 0; }
 .priceRow > div, .unitRow > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.priceRow small { display: block; font-size: .82rem; }
+.priceRow small { display: block; font-size: .94rem; }
 .priceRow > label { width: min(55%, 14rem); flex: 0 0 auto; }
-.referencePhoto { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .86rem; }
+.referencePhoto { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .94rem; }
 
 .panelHead { justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .2rem .6rem; }
 .panel h2 { font-size: 1.12rem; font-weight: 700; }
+.panel h2.itemHeading, .stepPanel h2.itemHeading {
+  font-size: clamp(1.45rem, 5vw, 1.8rem);
+  font-weight: 750;
+  line-height: 1.25;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.formStage { margin-top: .4rem; font-size: 1.06rem; color: #ddddea; }
 .panel h3, .panel legend { font-weight: 680; }
 .panel p { margin-block: .6rem; }
-.muted { color: var(--muted); font-size: .88rem; }
-.status { color: var(--accent); font-size: .84rem; overflow-wrap: anywhere; }
+.muted { color: var(--muted); font-size: .94rem; }
+.status { color: var(--muted); font-size: .94rem; overflow-wrap: anywhere; }
+.internalCode summary { min-height: 2.75rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: .5rem; cursor: pointer; }
+.internalCode code { overflow-wrap: anywhere; }
 .scan, .fields { display: grid; gap: .65rem; }
 .scan { margin-top: .85rem; }
 .actions { flex-wrap: wrap; margin-top: .55rem; gap: .35rem .65rem; }
@@ -140,7 +151,7 @@
   align-items: center;
   padding: .45rem .75rem;
   border-radius: .5rem;
-  font-size: .92rem;
+  font-size: 1rem;
   font-weight: 650;
   text-align: center;
   cursor: pointer;
@@ -162,25 +173,38 @@
 .notice { border: 1px solid #407c70; color: #a8f0de; }
 .error { border: 1px solid #8f4b64; color: #ffc6d6; }
 
-.products { margin-block: .4rem .75rem; }
-.products li { border-top: 1px solid var(--line); }
+.products { display: grid; gap: .55rem; margin-block: .6rem .75rem; }
 .products button {
   display: flex;
   width: 100%;
   justify-content: space-between;
   align-items: center;
   gap: .5rem;
-  min-height: 3.5rem;
+  min-height: 4rem;
   text-align: left;
-  padding: .55rem .3rem;
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
 }
 .products button:hover { background: var(--inset); }
-.products span { min-width: 0; overflow-wrap: anywhere; }
-.products small { display: block; color: var(--muted); }
-.products code { color: var(--muted); font-size: .68rem; text-align: right; overflow-wrap: anywhere; }
+.productInfo { min-width: 0; overflow-wrap: anywhere; }
+.productInfo strong { display: block; font-size: 1.25rem; line-height: 1.28; }
+.productInfo small { display: block; color: var(--muted); font-size: .94rem; }
+.editAction {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: .4rem .55rem;
+  border: 1px solid #538c83;
+  border-radius: .45rem;
+  color: var(--accent);
+  font-size: 1rem;
+  font-weight: 650;
+}
 .templates { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .55rem 1rem; }
 .editor { display: grid; gap: 1rem; min-width: 0; margin-top: .75rem; }
-.editor label:not(.outline) { display: grid; gap: .3rem; color: #ddddea; font-size: .88rem; }
+.editor label:not(.outline) { display: grid; gap: .3rem; color: #ddddea; font-size: 1rem; }
 .unitSection { display: grid; gap: .6rem; min-width: 0; padding-top: .75rem; border-top: 1px solid var(--line); }
 .saleUnit {
   display: grid;
@@ -190,8 +214,8 @@
   border-radius: .55rem;
   padding: .65rem;
 }
-.saleUnit legend { padding-inline: .3rem; color: var(--muted); font-size: .82rem; }
-.saleUnit .textButton { justify-self: start; min-height: 2rem; }
+.saleUnit legend { padding-inline: .3rem; color: var(--muted); font-size: .94rem; }
+.saleUnit .outline { justify-self: start; }
 .photoBlock { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .7rem; overflow-wrap: anywhere; }
 .photoBlock > div { min-width: 0; }
 .preview { width: 6.25rem; height: 6.25rem; object-fit: contain; background: var(--inset); border: 1px solid var(--line); border-radius: .45rem; }
