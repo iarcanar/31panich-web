@@ -1,8 +1,45 @@
-.balance {
-  display: block;
-  font-size: clamp(1.45rem, 7vw, 2.2rem);
+.overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+  margin: .75rem 0;
+}
+
+.tile {
+  padding: .6rem;
   overflow-wrap: anywhere;
 }
+
+.balance {
+  display: block;
+  font-size: clamp(1.14rem, 5vw, 1.85rem);
+  line-height: 1.25;
+  font-weight: 750;
+  margin-block: .3rem;
+  overflow-wrap: anywhere;
+}
+
+.balance small { font-size: .78em; font-weight: 600; }
+
+.priceList { margin: .55rem 0; }
+.priceList summary {
+  min-height: 2.75rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  cursor: pointer;
+}
+.priceList summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.priceList dl { margin: .35rem 0; }
+.priceList dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem .75rem;
+  padding: .55rem .7rem;
+  overflow-wrap: anywhere;
+}
+.priceList dd { font-weight: 650; }
 
 .preview, .history {
   display: grid;

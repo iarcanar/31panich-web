@@ -136,7 +136,7 @@ export default function CatalogDesk() {
           <h1>เพิ่มข้อมูลสินค้า</h1>
         </div>
         {!editor && !copySource && <div className={s.actions}>
-          <Link href="/branch-32/c2" prefetch={false} className={s.outline}>ตรวจสต็อก C2</Link>
+          <Link href="/branch-32/c2" prefetch={false} className={s.outline}>เช็กราคาและสต็อก C2</Link>
         </div>}
         {error && <p className={s.error} role="alert">{error}</p>}
         {!data && <section className={s.panel}>

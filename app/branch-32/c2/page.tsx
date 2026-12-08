@@ -4,7 +4,7 @@ import { branchUser } from "@/lib/branch-32"
 import StockDesk from "./stock-desk"
 
 export const metadata: Metadata = {
-  title: { absolute: "C2 ตรวจสต็อก | 32พานิช" },
+  title: { absolute: "C2 เช็กราคาและสต็อก | 32พานิช" },
   robots: { index: false, follow: false },
 }
 
