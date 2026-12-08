@@ -228,7 +228,6 @@
   font-size: 1rem;
   font-weight: 650;
 }
-.templates { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .55rem 1rem; }
 .editor { display: grid; gap: 1rem; min-width: 0; margin-top: .75rem; }
 .editor label:not(.outline) { display: grid; gap: .3rem; color: #ddddea; font-size: 1rem; }
 .unitSection { display: grid; gap: .6rem; min-width: 0; padding-top: .75rem; border-top: 1px solid var(--line); }

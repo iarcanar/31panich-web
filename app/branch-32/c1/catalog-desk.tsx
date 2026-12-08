@@ -13,7 +13,7 @@ import CatalogEditor from "./catalog-editor"
 import s from "./catalog.module.css"
 
 type CatalogData = CatalogPage & { categories: CatalogCategory[] }
-type Editor = { kind: "product"; id: string; product?: CatalogProduct; barcode?: string; source?: CatalogProduct } | { kind: "category"; category: CatalogCategory }
+type Editor = { kind: "product"; id: string; product?: CatalogProduct; barcode?: string; source?: CatalogProduct }
 
 export default function CatalogDesk() {
   const [data, setData] = useState<CatalogData | null>(null)
@@ -26,7 +26,6 @@ export default function CatalogDesk() {
   const [mobile, setMobile] = useState(false)
   const [copySource, setCopySource] = useState<CatalogProduct | null>(null)
   const [mobileView, setMobileView] = useState<"choose" | "typing" | "camera" | "products">("choose")
-  const [showCategories, setShowCategories] = useState(false)
   const scanInput = useRef<HTMLInputElement>(null)
   const lookupPending = useRef(false)
   const guidedEntry = mobile || !!copySource
@@ -49,10 +48,10 @@ export default function CatalogDesk() {
     return () => query.removeEventListener("change", update)
   }, [])
   useEffect(() => {
-    if (data && !editor && (guidedEntry ? mobileView === "typing" : !showCategories && window.matchMedia("(pointer: fine)").matches)) {
+    if (data && !editor && (guidedEntry ? mobileView === "typing" : window.matchMedia("(pointer: fine)").matches)) {
       scanInput.current?.focus({ preventScroll: true })
     }
-  }, [!!data, editor, guidedEntry, mobileView, showCategories])
+  }, [!!data, editor, guidedEntry, mobileView])
   useEffect(() => { window.scrollTo(0, 0) }, [editor, mobileView])
 
   const openLookup = useCallback(async (value: string, byId = false) => {
@@ -141,21 +140,16 @@ export default function CatalogDesk() {
           {error ? <button type="button" className={s.outline} onClick={() => void load()}>ลองอีกครั้ง</button> : <p role="status">กำลังโหลดข้อมูล…</p>}
         </section>}
         {data && editor && (
-          <CatalogEditor key={editor.kind === "product" ? editor.id : editor.category.id}
+          <CatalogEditor key={editor.id}
             categories={data.categories}
             draft={editor}
-            wizard={guidedEntry && editor.kind === "product" && !editor.product}
+            wizard={guidedEntry && !editor.product}
             onClose={copySource ? discardCopy : () => setEditor(null)}
             onCopy={(product) => {
               setCopySource(product); setEditor(null); setBarcode(""); setError(""); setNotice("")
               setCamera(false); setMobileView("choose")
             }}
             onSaved={finish}
-            onCategorySaved={(category) => {
-              setData({ ...data, categories: data.categories.map((item) => item.id === category.id ? category : item) })
-              setNotice("บันทึกแม่แบบ " + category.name + " แล้ว")
-              setEditor(null)
-            }}
           />
         )}
         {data && !editor && (
@@ -192,22 +186,16 @@ export default function CatalogDesk() {
                 disabled={busy} onClick={copySource ? discardCopy : () => { setError(""); setMobileView("products") }}>
                 {copySource ? "ยกเลิกการเพิ่ม" : "แก้ไขสินค้า"}
               </button>}
+              {mobile && mobileView === "choose" && !copySource && <Link href="/branch-32/c1/categories" prefetch={false}
+                className={s.registryLink + " " + s.outline}>หมวดสินค้า</Link>}
             </section>}
             {(!guidedEntry || mobileView === "products") && <section className={mobile ? s.stepPanel : s.panel} aria-labelledby="catalog-recent">
               <div className={s.panelHead}>
                 <h2 id="catalog-recent">สินค้าที่บันทึกแล้ว</h2>
                 {mobile && <button type="button" className={s.outline} disabled={busy}
                   onClick={() => { setError(""); setMobileView("choose") }}>กลับไปสแกน</button>}
-                <button type="button" className={s.outline} aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>แม่แบบประเภทสินค้า</button>
+                <Link href="/branch-32/c1/categories" prefetch={false} className={s.outline}>หมวดสินค้า</Link>
               </div>
-              {showCategories && (
-                <div className={s.templates}>
-                  {data.categories.map((category) => <button type="button" key={category.id} className={s.outline} onClick={() => {
-                    setNotice(""); setError(""); setCamera(false)
-                    setEditor({ kind: "category", category })
-                  }}>{category.name}</button>)}
-                </div>
-              )}
               {!data.products.length && <p className={s.muted}>เมื่อบันทึกสินค้าแล้ว รายการจะปรากฏที่นี่</p>}
               <ul className={s.products}>
                 {data.products.map((product) => (

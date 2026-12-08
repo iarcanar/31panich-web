@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   try {
     await requireBranchUser(request)
     const params = new URL(request.url).searchParams
+    if (params.has("categories")) return receiptJSON({ categories: await listCatalogCategories() })
     if (params.has("barcode")) return receiptJSON({ product: await findCatalogProduct(catalogBarcode(params.get("barcode"))) })
     if (params.has("name")) return receiptJSON({ nameInUse: await catalogNameInUse(catalogText(params.get("name"), 160, "กรุณากรอกชื่อสินค้าไม่เกิน 160 ตัวอักษร")) })
     if (params.has("id")) {
@@ -38,11 +39,12 @@ export async function POST(request: Request) {
     const expected = catalogRevision(body.revision)
     const name = catalogText(body.name, 160, "กรุณากรอกชื่อสินค้าไม่เกิน 160 ตัวอักษร")
     const categoryId = catalogCategoryId(body.categoryId)
+    const categoryRevision = body.categoryRevision === undefined ? undefined : catalogRevision(body.categoryRevision)
     const units = readCatalogUnits(body.units)
     const photo = body.photo === undefined
       ? (await readCatalogProduct(id))?.photo
       : body.photo === null ? undefined : verifyBranchPhoto("catalog", id, body.photo)
-    const product = await saveCatalogProduct({ id, name, categoryId, units, photo }, expected, body.uniqueName === true)
+    const product = await saveCatalogProduct({ id, name, categoryId, units, photo }, expected, body.uniqueName === true, categoryRevision)
     return receiptJSON({ product }, expected ? 200 : 201)
   } catch (error) {
     return receiptResponse(error)
@@ -57,7 +59,7 @@ export async function PATCH(request: Request) {
     const revision = catalogRevision(body.revision)
     const name = catalogText(body.name, 60, "กรุณากรอกชื่อประเภทไม่เกิน 60 ตัวอักษร")
     const units = readCatalogUnits(body.units, true)
-    return receiptJSON({ category: await saveCatalogCategory({ id, name, revision, units }, revision) })
+    return receiptJSON(await saveCatalogCategory({ id, name, revision, units }, revision))
   } catch (error) {
     return receiptResponse(error)
   }

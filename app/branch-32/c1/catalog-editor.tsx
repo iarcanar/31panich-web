@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import {
   catalogBarcodePreview, maxCatalogBarcodeLength, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName, stockKinds, validCatalogBarcode, validCatalogPrice,
-  validCatalogQuantity, type CatalogCategory, type CatalogMeasure, type CatalogProduct, type CatalogUnit,
+  validCatalogQuantity, type CatalogCategory, type CatalogCategorySave, type CatalogMeasure, type CatalogProduct, type CatalogUnit,
   type CatalogUnits, type StockKind,
 } from "@/lib/branch-32-catalog-types"
 import {
@@ -53,9 +53,9 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
   draft: ProductDraft | TemplateDraft
   wizard: boolean
   onClose: () => void
-  onCopy: (product: CatalogProduct) => void
-  onSaved: (product: CatalogProduct) => void
-  onCategorySaved: (category: CatalogCategory) => void
+  onCopy?: (product: CatalogProduct) => void
+  onSaved?: (product: CatalogProduct) => void
+  onCategorySaved?: (result: CatalogCategorySave) => void
 }) {
   const template = draft.kind === "category" ? draft.category : null
   const product = draft.kind === "product" ? draft.product : undefined
@@ -217,10 +217,10 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
     setError("")
     try {
       if (draft.kind === "category") {
-        const { category } = await catalogRequest<{ category: CatalogCategory }>("", "PATCH", {
+        const result = await catalogRequest<CatalogCategorySave>("", "PATCH", {
           id: draft.category.id, revision: draft.category.revision, name, units,
         })
-        onCategorySaved(category)
+        onCategorySaved?.(result)
         return
       }
       if (photo && uploaded.current?.file !== photo) {
@@ -228,10 +228,11 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
       }
       const { product: saved } = await catalogRequest<{ product: CatalogProduct }>("", "POST", {
         id: draft.id, revision: product?.revision ?? null, name, categoryId, units,
+        categoryRevision: !product ? categories.find((category) => category.id === categoryId)?.revision : undefined,
         uniqueName: !!source,
         photo: photo ? uploaded.current?.signed : removePhoto ? null : undefined,
       })
-      onSaved(saved)
+      onSaved?.(saved)
     } catch (error) {
       setError(catalogError(error))
     } finally {
@@ -249,7 +250,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
   const canAdvance = editingUnit ? unitReady : step === "photo" || detailsReady
   const title = wizard
     ? step === "photo" ? "รูปสินค้า" : step === "prices" ? "ราคาขาย" : editingUnit ? "หน่วยขายเพิ่มเติม" : "ข้อมูลสินค้าและหน่วย"
-    : template ? "แก้ไขแม่แบบประเภทสินค้า" : product ? "แก้ไขสินค้า" : "สินค้าใหม่"
+    : template ? "แก้ไขหมวดสินค้า" : product ? "แก้ไขสินค้า" : "สินค้าใหม่"
   const productName = template ? "" : name.trim()
   const previewCode = units ? units.sales.find(({ barcode }) => barcode)?.barcode : scanned
   const stockFields = units && <>
@@ -294,7 +295,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
           {source && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
           {product ? <button type="submit" className={s.primary} form={inputId + "-form"}
             disabled={!ready || saving || preparing}>{saving ? "กำลังบันทึก…" : "บันทึก"}</button>
-            : !wizard && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
+            : !wizard && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>{template ? "กลับไปหมวดสินค้า" : "กลับไปสแกน"}</button>}
         </div>
         {product && !ready && <p className={s.muted}>ตรวจชื่อ ประเภท หน่วย และราคาขายให้ครบ</p>}
         {product && error && <p className={s.error} role="alert">{error}</p>}
@@ -304,10 +305,10 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
       {product && <div className={s.actions}>
         <a className={s.outline} href="#catalog-sale-units">แก้ไขราคาและหน่วย</a>
         <a className={s.outline} href="#catalog-product-photo">แก้ไขรูปสินค้า</a>
-        <button type="button" className={s.outline} onClick={() => onCopy(product)} disabled={preparing || saving}>เพิ่มสินค้าคล้ายกัน</button>
+        <button type="button" className={s.outline} onClick={() => onCopy?.(product)} disabled={preparing || saving}>เพิ่มสินค้าคล้ายกัน</button>
         <details className={s.internalCode}><summary>รหัส C1</summary><code>{product.code}</code></details>
       </div>}
-      {template && <p className={s.muted}>ค่าเริ่มต้นนี้ใช้เมื่อเลือกแม่แบบสำหรับสินค้า</p>}
+      {template && <p className={s.muted}>ชื่อหมวดจะแสดงในสินค้าที่เชื่อมอยู่ การแก้หน่วยจะอัปเดตค่าที่ตรงกับหมวดเดิม</p>}
       <form id={inputId + "-form"} className={wizard ? s.stepForm : undefined} onSubmit={(event) => {
         if (wizard && step !== "prices") {
           event.preventDefault()
@@ -316,12 +317,12 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
       }}>
         <fieldset className={s.editor} disabled={saving || checking}>
           {showDetails && <div className={s.fields}>
-            <label>{template ? "ชื่อประเภท" : "ชื่อสินค้า"}<input required maxLength={template ? 60 : 160}
+            <label>{template ? "ชื่อหมวดสินค้า" : "ชื่อสินค้า"}<input required maxLength={template ? 60 : 160}
               aria-invalid={sameName || undefined} aria-describedby={sameName ? inputId + "-name-error" : undefined}
               placeholder={template ? undefined : "เช่น น็อตสแตนเลส M6"} value={name} onChange={(event) => setName(event.target.value)} /></label>
-            {!template && <label>ประเภทสินค้า
-              <select aria-label="ประเภทสินค้า" required value={categoryId} onChange={(event) => selectCategory(event.target.value)}>
-                <option value="" disabled>เลือกประเภท</option>
+            {!template && <label>หมวดสินค้า
+              <select aria-label="หมวดสินค้า" required value={categoryId} onChange={(event) => selectCategory(event.target.value)}>
+                <option value="" disabled>เลือกหมวด</option>
                 {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
               </select>
             </label>}
@@ -340,7 +341,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
                     onClick={() => {
                       setError("")
                       if (wizard) setUnitEdit({ index: units.sales.length, unit: { ...blankSale } })
-                      else setUnits({ ...units, sales: [...units.sales, { ...blankSale }] })
+                      else setUnits({ ...units, sales: [...units.sales, { ...blankSale, ...(template && { templateId: crypto.randomUUID() }) }] })
                     }}>+ เพิ่มหน่วยขาย</button>
                 </div>
                 {barcodePicker}
@@ -421,7 +422,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
         </footer> : <footer className={s.savebar}>
           {!ready && <small className={s.muted}>{template ? "กรอกชื่อและหน่วยให้ครบ" : "กรอกชื่อ ประเภท หน่วย และราคาขายให้ครบ"}</small>}
           <button className={s.primary} type="submit" disabled={!ready || saving || preparing}>
-            {saving ? "กำลังบันทึก…" : template ? "บันทึกแม่แบบ" : "บันทึกสินค้า"}
+            {saving ? "กำลังบันทึก…" : template ? "บันทึกหมวดสินค้า" : "บันทึกสินค้า"}
           </button>
         </footer>}
       </form>

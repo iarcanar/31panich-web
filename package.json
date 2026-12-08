@@ -1,7 +1,7 @@
 {
   "name": "31panich-web",
-  "version": "2.1.80",
-  "adminVersion": "1.12.25",
+  "version": "2.1.81",
+  "adminVersion": "1.12.26",
   "private": true,
   "scripts": {
     "dev": "rimraf .next && next dev --turbopack",

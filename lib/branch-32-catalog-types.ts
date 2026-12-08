@@ -3,7 +3,7 @@ import type { BranchPhoto } from "./branch-32-types"
 export const stockKinds = { count: "นับจำนวน", weight: "ชั่งน้ำหนัก", length: "วัดความยาว", volume: "วัดปริมาตร" } as const
 export type StockKind = keyof typeof stockKinds
 export type CatalogMeasure = { unit: string; quantity: string }
-export type CatalogUnit = CatalogMeasure & { price: string; barcode: string }
+export type CatalogUnit = CatalogMeasure & { price: string; barcode: string; templateId?: string }
 export type CatalogUnits = {
   stockKind: StockKind
   stockUnit: string
@@ -11,6 +11,11 @@ export type CatalogUnits = {
   sales: CatalogUnit[]
 }
 export type CatalogCategory = { id: string; name: string; revision: string | null; units: CatalogUnits }
+export type CatalogCategorySave = {
+  category: CatalogCategory
+  linkedProducts: number
+  updatedProducts: number
+}
 export type CatalogProduct = {
   id: string
   code: string
@@ -42,7 +47,7 @@ export const defaultCatalogCategories: CatalogCategory[] = categorySeeds.map(
     units: {
       stockKind, stockUnit,
       purchase: { unit: purchaseUnit, quantity },
-      sales: sales.map(([unit, quantity]) => ({ unit, quantity, price: "", barcode: "" })),
+      sales: sales.map(([unit, quantity], index) => ({ unit, quantity, price: "", barcode: "", templateId: id + "-" + (index + 1) })),
     },
   }),
 )

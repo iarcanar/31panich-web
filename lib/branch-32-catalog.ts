@@ -4,8 +4,9 @@ import { ReceiptError } from "./branch-32"
 import {
   catalogBarcodePreview, catalogPageSize, defaultCatalogCategories, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName,
   stockKinds, validCatalogBarcode, validCatalogPrice, validCatalogQuantity,
-  type CatalogCategory, type CatalogPage, type CatalogProduct, type CatalogUnits, type StockKind,
+  type CatalogCategory, type CatalogCategorySave, type CatalogPage, type CatalogProduct, type CatalogUnits, type StockKind,
 } from "./branch-32-catalog-types"
+import { identifyCategoryUnits, syncCategoryUnits, writeCatalogCategory } from "./branch-32-category-sync"
 
 const productKey = "branch-32:{catalog-v1}:products"
 const codeKey = "branch-32:{catalog-v1}:codes"
@@ -65,6 +66,7 @@ export function readCatalogUnits(value: unknown, template = false): CatalogUnits
   if (!Array.isArray(input.sales) || !input.sales.length || input.sales.length > maxCatalogSalesUnits) invalid("กรุณาระบุหน่วยขาย 1–8 หน่วย")
   const codes = new Set<string>()
   const names = new Set<string>()
+  const templateIds = new Set<string>()
   const sales = input.sales.map((value) => {
     const item = fields(value)
     const entry = measure(item)
@@ -76,14 +78,20 @@ export function readCatalogUnits(value: unknown, template = false): CatalogUnits
     if (barcode && codes.has(barcodeKey(barcode))) invalid("บาร์โค้ดเดียวกันใช้ได้กับหน่วยขายเดียว")
     names.add(label)
     if (barcode) codes.add(barcodeKey(barcode))
-    return { ...entry, price, barcode }
+    if (!template) return { ...entry, price, barcode }
+    const templateId = item.templateId ?? randomUUID()
+    if (typeof templateId !== "string" || !/^[a-z0-9-]{1,64}$/.test(templateId) || templateIds.has(templateId)) {
+      invalid("ข้อมูลหน่วยขายของหมวดไม่ถูกต้อง กรุณาเปิดหมวดใหม่")
+    }
+    templateIds.add(templateId)
+    return { ...entry, price, barcode, templateId }
   })
   return { stockKind, stockUnit, purchase: measure(input.purchase), sales }
 }
 
 export function catalogCategoryId(value: unknown) {
   const match = defaultCatalogCategories.find((category) => category.id === value)
-  if (!match) invalid("กรุณาเลือกประเภทสินค้า")
+  if (!match) invalid("กรุณาเลือกหมวดสินค้า")
   return match.id
 }
 
@@ -96,30 +104,38 @@ export function catalogRevision(value: unknown) {
 export async function listCatalogCategories() {
   requireStore()
   const stored = redis ? await redis.hgetall<Record<string, CatalogCategory>>(categoryKey) ?? {} : Object.fromEntries(local.categories)
-  return defaultCatalogCategories.map((category) => stored[category.id] ?? category)
+  return defaultCatalogCategories.map((category) => identifyCategoryUnits(stored[category.id] ?? category))
 }
 
-const writeCategory = `
-local prior = redis.call('HGET', KEYS[1], ARGV[1])
-local revision = prior and cjson.decode(prior).revision or ''
-if revision ~= ARGV[2] then return 0 end
-return redis.call('HSET', KEYS[1], ARGV[1], ARGV[3]) + 1
-`
-
-export async function saveCatalogCategory(category: CatalogCategory, expected: string | null) {
+export async function saveCatalogCategory(category: CatalogCategory, expected: string | null): Promise<CatalogCategorySave> {
   requireStore()
+  const seed = defaultCatalogCategories.find(({ id }) => id === category.id)
+  if (!seed) invalid("กรุณาเลือกหมวดสินค้า")
   const saved = { ...category, revision: randomUUID() }
+  let linkedProducts = 0
+  let updatedProducts = 0
   if (redis) {
-    if (!await redis.eval(writeCategory, [categoryKey], [saved.id, expected ?? "", JSON.stringify(saved)])) {
-      throw new ReceiptError(409, "แม่แบบนี้ถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุด")
-    }
+    const [written, linked, updated] = await redis.eval<string[], [number, number, number]>(
+      writeCatalogCategory, [categoryKey, productKey], [saved.id, expected ?? "", JSON.stringify(saved), JSON.stringify(seed)],
+    )
+    if (written !== 1) throw new ReceiptError(409, "หมวดนี้ถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุด")
+    linkedProducts = linked
+    updatedProducts = updated
   } else {
-    if ((local.categories.get(category.id)?.revision ?? null) !== expected) {
-      throw new ReceiptError(409, "แม่แบบนี้ถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุด")
+    const previous = identifyCategoryUnits(local.categories.get(category.id) ?? seed)
+    if (previous.revision !== expected) throw new ReceiptError(409, "หมวดนี้ถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุด")
+    for (const product of local.products.values()) {
+      if (product.categoryId !== category.id) continue
+      linkedProducts++
+      const units = syncCategoryUnits(product.units, previous.units, saved.units)
+      if (units !== product.units) {
+        local.products.set(product.id, { ...product, units, revision: saved.revision })
+        updatedProducts++
+      }
     }
     local.categories.set(saved.id, saved)
   }
-  return saved
+  return { category: saved, linkedProducts, updatedProducts }
 }
 
 export async function readCatalogProduct(id: string) {
@@ -190,6 +206,11 @@ local prior = redis.call('HGET', KEYS[1], id)
 local old = prior and cjson.decode(prior) or nil
 if (old and old.revision or '') ~= ARGV[2] then return 0 end
 if ARGV[6] ~= '' and name_exists(KEYS[1], ARGV[6]) then return -2 end
+if ARGV[7] ~= '-' then
+  local category = redis.call('HGET', KEYS[4], ARGV[8])
+  local revision = category and cjson.decode(category).revision or ''
+  if revision ~= ARGV[7] then return -3 end
+end
 local codes = cjson.decode(ARGV[4])
 for _, code in ipairs(codes) do
   local owner = redis.call('HGET', KEYS[2], code)
@@ -222,6 +243,7 @@ function nameConflict() {
 
 export async function saveCatalogProduct(
   entry: Omit<CatalogProduct, "code" | "revision" | "updatedAt">, expected: string | null, uniqueName = false,
+  categoryRevision?: string | null,
 ) {
   requireStore()
   const prior = await readCatalogProduct(entry.id)
@@ -232,15 +254,20 @@ export async function saveCatalogProduct(
   const codes = [code, ...barcodes]
   const checkedName = uniqueName && expected === null ? normalizeCatalogName(product.name) : ""
   if (redis) {
-    const result = await redis.eval<(string | number)[], number>(writeProduct, [productKey, codeKey, orderKey], [
+    const result = await redis.eval<(string | number)[], number>(writeProduct, [productKey, codeKey, orderKey, categoryKey], [
       product.id, expected ?? "", JSON.stringify(product), JSON.stringify(codes), Date.parse(product.updatedAt), checkedName,
+      categoryRevision === undefined ? "-" : categoryRevision ?? "", product.categoryId,
     ])
     if (result === -1) barcodeConflict()
     if (result === -2) nameConflict()
+    if (result === -3) throw new ReceiptError(409, "หมวดสินค้าถูกแก้ไขแล้ว กรุณาเปิดหมวดล่าสุดก่อนบันทึก")
     if (result !== 1) productConflict()
   } else {
     const current = local.products.get(product.id)
     if ((current?.revision ?? null) !== expected) productConflict()
+    if (categoryRevision !== undefined && (local.categories.get(product.categoryId)?.revision ?? null) !== categoryRevision) {
+      throw new ReceiptError(409, "หมวดสินค้าถูกแก้ไขแล้ว กรุณาเปิดหมวดล่าสุดก่อนบันทึก")
+    }
     if (checkedName && [...local.products.values()].some(({ name }) => normalizeCatalogName(name) === checkedName)) nameConflict()
     if (codes.some((key) => local.codes.has(key) && local.codes.get(key) !== product.id)) barcodeConflict()
     for (const sale of current?.units.sales ?? []) {
