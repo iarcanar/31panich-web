@@ -3,11 +3,14 @@
 import { useBusinessHours } from "@/hooks/useBusinessHours"
 import { HOURS_TEXT } from "@/lib/store-config"
 
+// "7.30 – 17.30 น." → "7.30 น." (opening time only)
+const OPEN_TIME_TEXT = `${HOURS_TEXT.split(" – ")[0]} น.`
+
 const chipBase =
   "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold tracking-wide th-text select-none"
 
 export default function StoreStatusChip() {
-  const { isOpen, holiday, isHoliday } = useBusinessHours()
+  const { isOpen, holiday, isHoliday, beforeOpen, tomorrowHoliday } = useBusinessHours()
 
   if (isOpen) {
     return (
@@ -34,10 +37,15 @@ export default function StoreStatusChip() {
     )
   }
 
+  // Say WHEN it reopens — "ร้านปิด · 7.30 – 17.30 น." read as "closed 7.30–17.30"
   const label =
     isHoliday && holiday
       ? `หยุด · เปิด${holiday.reopenDayName}`
-      : `ร้านปิด · ${HOURS_TEXT}`
+      : beforeOpen
+        ? `ร้านปิด · เปิดวันนี้ ${OPEN_TIME_TEXT}`
+        : tomorrowHoliday
+          ? `ร้านปิด · เปิด${tomorrowHoliday.reopenDayName} ${OPEN_TIME_TEXT}`
+          : `ร้านปิด · เปิดพรุ่งนี้ ${OPEN_TIME_TEXT}`
 
   return (
     <div
@@ -55,7 +63,7 @@ export default function StoreStatusChip() {
         className="h-2 w-2 flex-shrink-0 rounded-full bg-red-400"
         style={{ boxShadow: "0 0 8px rgba(248,113,113,0.9)" }}
       />
-      <span className="text-red-300">{label}</span>
+      <span className="text-red-300 whitespace-nowrap">{label}</span>
     </div>
   )
 }

@@ -13,6 +13,9 @@ export function useBusinessHours() {
   const [isOpen, setIsOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [holiday, setHoliday] = useState<ActiveHoliday | null>(null)
+  const [upcoming, setUpcoming] = useState<ActiveHoliday | null>(null)
+  const [beforeOpen, setBeforeOpen] = useState(false) // closed, but opens later today
+  const [tomorrow, setTomorrow] = useState("") // Bangkok "YYYY-MM-DD"
 
   useEffect(() => {
     function checkHours() {
@@ -20,6 +23,9 @@ export function useBusinessHours() {
       const th = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }))
       const mins = th.getHours() * 60 + th.getMinutes()
       setIsOpen(mins >= 450 && mins <= 1050) // 7:30–17:30
+      setBeforeOpen(mins < 450)
+      const t = new Date(Date.UTC(th.getFullYear(), th.getMonth(), th.getDate() + 1))
+      setTomorrow(t.toISOString().split("T")[0])
     }
     checkHours()
     const iv = setInterval(checkHours, 60000)
@@ -32,7 +38,10 @@ export function useBusinessHours() {
     // Fetch active holiday (cached 5 min server-side via ISR)
     fetch("/api/holidays/active")
       .then((r) => r.json())
-      .then((data) => { if (data.holiday) setHoliday(data.holiday) })
+      .then((data) => {
+        if (data.holiday) setHoliday(data.holiday)
+        if (data.upcoming) setUpcoming(data.upcoming)
+      })
       .catch(() => {})
 
     return () => { clearInterval(iv); mq.removeEventListener("change", handler) }
@@ -42,5 +51,8 @@ export function useBusinessHours() {
   const isHoliday = holiday !== null
   const effectiveOpen = isHoliday ? false : isOpen
 
-  return { isOpen: effectiveOpen, isMobile, holiday, isHoliday }
+  // Holiday that starts tomorrow → "เปิดพรุ่งนี้" would be wrong tonight
+  const tomorrowHoliday = upcoming && upcoming.closedFrom === tomorrow ? upcoming : null
+
+  return { isOpen: effectiveOpen, isMobile, holiday, isHoliday, beforeOpen, tomorrowHoliday }
 }
