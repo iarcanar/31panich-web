@@ -2,8 +2,9 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { flushSync } from "react-dom"
-import { checkoutCloseoutApi, checkoutGroupLimit, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
+import { checkoutCloseoutApi, checkoutGroupLimit, isCheckoutAmounts, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
 import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
+import CheckoutHistory, { type CheckoutHistoryEntry } from "./checkout-history"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
@@ -33,15 +34,27 @@ function readCash(key: string): CashPayment {
 
 type CloseoutLedger = {
   attempt: { id: string; snapshot: string } | null
-  history: CheckoutCloseout[]
+  history: CheckoutHistoryEntry[]
 }
-
-const historyDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
 
 function readLedger(key: string): CloseoutLedger {
   try {
     const stored = JSON.parse(window.localStorage.getItem(key) ?? "null") as CloseoutLedger | null
-    if (stored && Array.isArray(stored.history)) return stored
+    if (stored && Array.isArray(stored.history)) {
+      let snapshot: unknown
+      try { snapshot = JSON.parse(stored.attempt?.snapshot ?? "null") } catch {}
+      const amounts = isCheckoutAmounts(snapshot) ? snapshot : undefined
+      const history = stored.history.sort((a, b) => b.closedAt.localeCompare(a.closedAt))
+      return {
+        attempt: stored.attempt,
+        history: history.map((row, index) => ({
+          ...row,
+          customerNumber: row.customerNumber ?? history.length - index,
+          amounts: row.amounts ?? (row.id === stored.attempt?.id && amounts?.length === row.count &&
+            checkoutTotal(amounts) === row.total ? amounts : undefined),
+        })),
+      }
+    }
   } catch {
     // A missing browser cache starts with an empty history.
   }
@@ -231,9 +244,13 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       })
       const data = await response.json() as { closeout?: CheckoutCloseout; error?: string }
       if (!response.ok || !data.closeout) throw new Error(data.error || "บันทึกไม่สำเร็จ")
-      const closed = data.closeout
       const latest = ledgerRef.current
-      updateLedger({ ...latest, history: [closed, ...latest.history.filter((row) => row.id !== closed.id)].slice(0, 30) })
+      const existing = latest.history.find((row) => row.id === data.closeout?.id)
+      const customerNumber = existing?.customerNumber ?? Math.max(0, ...latest.history.map((row) => row.customerNumber)) + 1
+      const closed = { ...data.closeout, customerNumber }
+      const history = [closed, ...latest.history.filter((row) => row.id !== closed.id)]
+        .sort((a, b) => b.closedAt.localeCompare(a.closedAt)).slice(0, 30)
+      updateLedger({ ...latest, history })
     } catch (issue) {
       setSaveError(issue instanceof Error && issue.message === "กรุณาเข้าสู่ระบบอีกครั้ง"
         ? issue.message : "ปิดยอดยังไม่สำเร็จ ยอดยังอยู่ กดปิดยอดเพื่อลองใหม่")
@@ -271,18 +288,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
         >×</button>
       </header>
       <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
-        <h3>ประวัติปิดยอด</h3>
-        {ledger.history.length ? (
-          <ul>
-            {ledger.history.map((row) => (
-              <li key={row.id}>
-                <time dateTime={row.closedAt}>{historyDate.format(new Date(row.closedAt))}</time>
-                <span>{row.count} รายการ</span>
-                <strong>{groupDigits(row.total)} บาท</strong>
-              </li>
-            ))}
-          </ul>
-        ) : <p>ยังไม่มีประวัติปิดยอดในเครื่องนี้</p>}
+        {showHistory && <CheckoutHistory history={ledger.history} />}
       </section>
       {!showHistory && <div className={styles.body}>
         <section className={styles.summary} aria-label="รายการสะสม">
@@ -290,11 +296,19 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
             <h3>ยอดสะสม</h3>
             <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={clearCheckout} />
           </div>
-          <p className={styles.total} aria-live="polite"><span>฿</span> {total}</p>
+          <div className={styles.summaryMetrics}>
+            <p className={styles.total} aria-live="polite"><span>฿</span> {total}</p>
+            <div className={styles.cashChange} aria-live="polite" data-short={change?.short} hidden={!change}>
+              {change && <><span>{change.short ? "ขาดอีก" : "เงินทอน"}</span><strong>{change.amount}</strong></>}
+            </div>
+          </div>
           <section className={styles.cash} aria-label="จ่ายด้วยแบงค์">
             <div className={styles.cashHead}>
               <h4>จ่ายด้วยแบงค์</h4>
-              {canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
+              <div className={styles.cashAmounts}>
+                {canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
+                {cash.method === "custom" && !customCashOpen && /\d/.test(received) && <span>รับ ฿{groupDigits(received)}</span>}
+              </div>
             </div>
             <div className={styles.cashNotes}>
               {cashNotes.map((note) => (
@@ -325,10 +339,6 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
                 }} />
               <button type="submit">เสร็จ</button>
             </form>
-            <p className={styles.cashChange} aria-live="polite" data-short={change?.short} hidden={!change}>
-              {cash.method === "custom" && !customCashOpen && received && <span>รับ ฿{groupDigits(received)}</span>}
-              {change && <strong>{change.short ? "ขาดอีก" : "เงินทอน"} {change.amount} บาท</strong>}
-            </p>
           </section>
           <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว">
             {groups.map((amount, index) => (
