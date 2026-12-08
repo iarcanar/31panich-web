@@ -42,6 +42,8 @@ type CloseoutAttempt = { id: string; snapshot: string; detached?: boolean }
 type CloseoutLedger = {
   attempt: CloseoutAttempt | null
   history: CheckoutHistoryEntry[]
+  deletedIds: string[]
+  lastBillNumber: number
 }
 
 function attemptAmounts(attempt: CloseoutAttempt | null) {
@@ -53,9 +55,23 @@ function attemptAmounts(attempt: CloseoutAttempt | null) {
   }
 }
 
-function mergeHistory(preferred: CheckoutHistoryEntry[], other: CheckoutHistoryEntry[]) {
+function mergeHistory(preferred: CheckoutHistoryEntry[], other: CheckoutHistoryEntry[], deletedIds: string[]) {
   const byId = new Map([...other, ...preferred].map((row) => [row.id, row]))
+  for (const id of deletedIds) byId.delete(id)
   return [...byId.values()].sort((a, b) => b.closedAt.localeCompare(a.closedAt)).slice(0, 30)
+}
+
+function mergeLedger(next: CloseoutLedger, cached: CloseoutLedger): CloseoutLedger {
+  const deletedIds = [...new Set([...next.deletedIds, ...cached.deletedIds])]
+  return {
+    ...next, deletedIds,
+    history: mergeHistory(next.history, cached.history, deletedIds),
+    lastBillNumber: Math.max(next.lastBillNumber, cached.lastBillNumber),
+  }
+}
+
+function wasClosed(ledger: CloseoutLedger, id: string) {
+  return ledger.deletedIds.includes(id) || ledger.history.some((row) => row.id === id)
 }
 
 function readLedger(key: string): CloseoutLedger {
@@ -67,21 +83,26 @@ function readLedger(key: string): CloseoutLedger {
         typeof row.closedAt === "string" && Number.isFinite(Date.parse(row.closedAt)) &&
         Number.isSafeInteger(row.count) && typeof row.total === "string" && /^-?\d+\.\d{2}$/.test(row.total))
         .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
+      const deletedIds = Array.isArray(stored.deletedIds) ? stored.deletedIds.filter((id) => typeof id === "string") : []
+      const entries = history.map((row, index) => ({
+        ...row,
+        customerNumber: Number.isSafeInteger(row.customerNumber) && row.customerNumber > 0
+          ? row.customerNumber : history.length - index,
+        amounts: isCheckoutAmounts(row.amounts) ? row.amounts : (row.id === stored.attempt?.id && amounts?.length === row.count &&
+          checkoutTotal(amounts) === row.total ? amounts : undefined),
+      }))
       return {
         attempt: amounts && typeof stored.attempt?.id === "string" ? stored.attempt : null,
-        history: history.map((row, index) => ({
-          ...row,
-          customerNumber: Number.isSafeInteger(row.customerNumber) && row.customerNumber > 0
-            ? row.customerNumber : history.length - index,
-          amounts: isCheckoutAmounts(row.amounts) ? row.amounts : (row.id === stored.attempt?.id && amounts?.length === row.count &&
-            checkoutTotal(amounts) === row.total ? amounts : undefined),
-        })),
+        history: mergeHistory(entries, [], deletedIds),
+        deletedIds,
+        lastBillNumber: Math.max(0, Number.isSafeInteger(stored.lastBillNumber) ? stored.lastBillNumber : 0,
+          ...entries.map((row) => row.customerNumber)),
       }
     }
   } catch {
     // A missing browser cache starts with an empty history.
   }
-  return { attempt: null, history: [] }
+  return { attempt: null, history: [], deletedIds: [], lastBillNumber: 0 }
 }
 
 function readSavedCheckout(key: string) {
@@ -123,7 +144,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     const ledger = readLedger(ledgerKey)
     const draft = readSavedCheckout(storageKey)
     const { attempt } = ledger
-    const acknowledged = !!attempt && ledger.history.some((row) => row.id === attempt.id)
+    const acknowledged = !!attempt && wasClosed(ledger, attempt.id)
     const settled = acknowledged && !attempt.detached && attempt.snapshot === JSON.stringify(closeoutAmounts(draft))
     return {
       ledger, acknowledged, settled, draft: settled ? initialCheckout : draft,
@@ -152,7 +173,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const received = cash.method === "custom" ? cash.custom : cash.method
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
   const attempt = ledger.attempt
-  const pending = attempt && !ledger.history.some((row) => row.id === attempt.id) ? attempt : null
+  const pending = attempt && !wasClosed(ledger, attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
   const alreadyClosed = lockedDraft && !pending
 
@@ -355,10 +376,16 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   }
 
   function updateLedger(next: CloseoutLedger, persist = true) {
-    const updated = { ...next, history: mergeHistory(next.history, readLedger(ledgerKey).history) }
+    const updated = mergeLedger(next, readLedger(ledgerKey))
     ledgerRef.current = updated
     setLedger(updated)
     if (persist) persistLedger(ledgerKey, updated)
+  }
+
+  function removeHistory(id?: string) {
+    const latest = mergeLedger(ledgerRef.current, readLedger(ledgerKey))
+    const removed = id ? [id] : latest.history.map((row) => row.id)
+    updateLedger({ ...latest, deletedIds: [...latest.deletedIds, ...removed] })
   }
 
   async function closeout() {
@@ -383,21 +410,22 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       })
       const data = await response.json() as { closeout?: CheckoutCloseout; error?: string }
       if (!response.ok || !data.closeout) throw new Error(data.error || "บันทึกไม่สำเร็จ")
-      const latest = ledgerRef.current
-      const known = mergeHistory(readLedger(ledgerKey).history, latest.history)
-      const existing = known.find((row) => row.id === data.closeout?.id)
-      const customerNumber = existing?.customerNumber ?? Math.max(0, ...known.map((row) => row.customerNumber)) + 1
+      const latest = mergeLedger(ledgerRef.current, readLedger(ledgerKey))
+      const existing = latest.history.find((row) => row.id === data.closeout?.id)
+      const customerNumber = existing?.customerNumber ??
+        (latest.deletedIds.includes(data.closeout.id) ? latest.lastBillNumber : latest.lastBillNumber + 1)
       const closed = { ...data.closeout, customerNumber }
-      const history = mergeHistory([closed], known)
+      const history = mergeHistory([closed], latest.history, latest.deletedIds)
+      const updated = { ...latest, history, lastBillNumber: Math.max(latest.lastBillNumber, customerNumber) }
       const finished = latest.attempt?.id === closed.id
       const resetCurrent = finished && !latest.attempt?.detached && currentSnapshot.current === attempt.snapshot
       if (resetCurrent) {
         // Persist the acknowledgement before clearing the saved draft.
-        updateLedger({ attempt, history })
+        updateLedger({ ...updated, attempt })
         const saved = resetDraft()
-        updateLedger({ attempt: null, history }, saved)
+        updateLedger({ ...updated, attempt: null }, saved)
       } else {
-        updateLedger({ attempt: finished ? null : latest.attempt, history })
+        updateLedger({ ...updated, attempt: finished ? null : latest.attempt })
       }
     } catch (issue) {
       setSaveError(issue instanceof Error && issue.message === "กรุณาเข้าสู่ระบบอีกครั้ง"
@@ -451,7 +479,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           </div>
         </header>
         <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
-          {showHistory && <CheckoutHistory history={ledger.history} />}
+          {showHistory && <CheckoutHistory history={ledger.history} onRemove={removeHistory} />}
         </section>
         {!showHistory && <div className={styles.body}>
           <section className={styles.summary} aria-label="รายการสะสม">

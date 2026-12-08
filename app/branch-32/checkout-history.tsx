@@ -3,13 +3,17 @@
 import { useEffect, useRef, useState, type UIEvent } from "react"
 import type { CheckoutCloseout } from "@/lib/branch-32-checkout-types"
 import { groupDigits } from "./checkout-math"
+import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
 export type CheckoutHistoryEntry = CheckoutCloseout & { customerNumber: number }
 
 const historyDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
 
-export default function CheckoutHistory({ history }: { history: CheckoutHistoryEntry[] }) {
+export default function CheckoutHistory({ history, onRemove }: {
+  history: CheckoutHistoryEntry[]
+  onRemove: (id?: string) => void
+}) {
   const [selectedId, setSelectedId] = useState("")
   const selected = history.find((row) => row.id === selectedId)
   const detailHeading = useRef<HTMLHeadingElement>(null)
@@ -47,14 +51,21 @@ export default function CheckoutHistory({ history }: { history: CheckoutHistoryE
   return (
     <>
       <div hidden={!!selected}>
-        <h3>ประวัติปิดยอด</h3>
+        <div className={styles.historyHead}>
+          <h3>ประวัติปิดยอด</h3>
+          <ConfirmDelete className={styles.historyClear} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง"
+            disabled={!history.length} onConfirm={() => {
+              hideThumb()
+              onRemove()
+            }} />
+        </div>
         {history.length ? (
           <div className={styles.historyListFrame}>
             <ol className={styles.historyList} aria-label="รายการยอดบิล" tabIndex={0}
               onScroll={showThumb} onScrollEnd={hideThumb}>
               {history.map((row) => (
                 <li key={row.id}>
-                  <button type="button" onClick={(event) => {
+                  <button type="button" className={styles.historyEntry} onClick={(event) => {
                     previousRow.current = event.currentTarget
                     hideThumb()
                     setSelectedId(row.id)
@@ -63,6 +74,11 @@ export default function CheckoutHistory({ history }: { history: CheckoutHistoryE
                     <time dateTime={row.closedAt}>{historyDate.format(new Date(row.closedAt))}</time>
                     <span className={styles.historyChevron} aria-hidden="true" />
                   </button>
+                  <button type="button" className={styles.historyRemove} aria-label={`ลบยอดบิล ${row.customerNumber}`}
+                    onClick={() => {
+                      hideThumb()
+                      onRemove(row.id)
+                    }}>ลบ</button>
                 </li>
               ))}
             </ol>
