@@ -43,7 +43,7 @@ export function restoreCheckout(raw: string | null): CheckoutState {
   }
 }
 
-function groupDigits(value: string) {
+export function groupDigits(value: string) {
   const [whole, fraction] = value.split(".")
   const formatted = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
   return fraction === undefined ? formatted : formatted + "." + fraction
@@ -157,7 +157,10 @@ export function reduceCheckout(state: CheckoutState, action: CheckoutAction): Ch
     return { ...state, groups: state.groups.filter((_, index) => index !== action.removeGroup) }
   }
   const { working } = state
-  if (action !== "add-group") return { ...state, working: typeKey(working, action) }
+  if (action !== "add-group") {
+    const next = typeKey(working, action)
+    return next === working ? state : { ...state, working: next }
+  }
   if (!hasEntry(working) || working.error) return state
   try {
     const amount = evaluate(working.terms, working.entry).toFixed(2)
@@ -165,6 +168,18 @@ export function reduceCheckout(state: CheckoutState, action: CheckoutAction): Ch
   } catch (issue) {
     return { ...state, working: calculationError(working, issue) }
   }
+}
+
+export function checkoutTotal(amounts: readonly string[]) {
+  return amounts.reduce((sum, amount) => sum.plus(amount), Decimal(0)).toFixed(2)
+}
+
+export function closeoutAmounts(state: CheckoutState) {
+  const { working, groups } = state
+  if (working.error || working.phase === "operator") return null
+  if (working.phase === "empty") return groups.length ? groups : null
+  const next = reduceCheckout(state, "add-group")
+  return next.working.error ? null : next.groups
 }
 
 export function checkoutDisplay({ working, groups }: CheckoutState) {
@@ -175,6 +190,6 @@ export function checkoutDisplay({ working, groups }: CheckoutState) {
     canAdd: hasEntry(working) && !working.error,
     error: working.error,
     groups: groups.map(groupDigits),
-    total: groupDigits(groups.reduce((sum, amount) => sum.plus(amount), Decimal(0)).toFixed(2)),
+    total: groupDigits(checkoutTotal(groups)),
   }
 }

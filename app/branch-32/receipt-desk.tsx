@@ -23,6 +23,7 @@ import {
   type ReceiptFields,
 } from "@/lib/branch-32-types"
 import ConfirmDelete from "./confirm-delete"
+import CheckoutCalculator from "./checkout-calculator"
 import { PhotoLightbox, PhotoTrigger } from "./photo-lightbox"
 import {
   branchPhotoTypes, branchPhotoUrl, maxBranchSourceSize, uploadBranchPhoto, type SignedBranchPhoto,
@@ -36,7 +37,6 @@ import s from "./receipt-desk.module.css"
 const loadPanel = () => <p className={s.panelLoading} role="status">กำลังโหลด…</p>
 const OpeningPanel = dynamic(() => import("./opening-panel"), { loading: loadPanel })
 const DeskNotes = dynamic(() => import("./desk-notes"), { loading: loadPanel })
-const CheckoutCalculator = dynamic(() => import("./checkout-calculator"))
 const pendingFields = ["create:", "kind:", "fields:", "photo:"] as const
 const totalFormat = new Intl.NumberFormat("th-TH")
 
@@ -816,6 +816,8 @@ function withoutKey<T>(record: Record<string, T>, key: string) {
 function Workspace({ userName, userId }: { userName: string; userId: string }) {
   const router = useRouter()
   const [checkoutOpen, setCheckoutOpen] = useState<boolean | null>(null)
+  const pauseReceiptSync = checkoutOpen === true
+  const receiptVersion = useRef("")
   const [rows, setRows] = useState<Receipt[]>([]),
     [open, setOpen] = useState(""),
     [editing, setEditing] = useState<Set<string>>(new Set())
@@ -878,10 +880,21 @@ function Workspace({ userName, userId }: { userName: string; userId: string }) {
     }
   }, [])
   useEffect(() => {
+    function unload(event: BeforeUnloadEvent) {
+      if (unsaved.current.size) {
+        event.preventDefault()
+        event.returnValue = ""
+      }
+    }
+    window.addEventListener("beforeunload", unload)
+    return () => window.removeEventListener("beforeunload", unload)
+  }, [])
+  useEffect(() => {
+    if (pauseReceiptSync) return
+    const controller = new AbortController()
     let active = true,
       running = false,
       queued = false,
-      since = "",
       source: EventSource | null = null,
       firstRead: ReturnType<typeof setTimeout> | undefined,
       connected = false
@@ -893,9 +906,10 @@ function Workspace({ userName, userId }: { userName: string; userId: string }) {
       }
       running = true
       try {
+        const since = receiptVersion.current
         const res = await fetch(
           api + (since ? "?since=" + encodeURIComponent(since) : ""),
-          { cache: "no-store" },
+          { cache: "no-store", signal: controller.signal },
         )
         if (res.status !== 304) {
           if (!res.ok) throw Error()
@@ -907,7 +921,7 @@ function Workspace({ userName, userId }: { userName: string; userId: string }) {
           if (active) {
             recordDeletions(data.deletedIds ?? [])
             setRows((prev) => merge(prev, data.receipts).filter((row) => !deleted.current.has(row.id)))
-            since = data.updatedAt
+            receiptVersion.current = data.updatedAt
           }
         }
         if (active) setSyncError(false)
@@ -968,23 +982,16 @@ function Workspace({ userName, userId }: { userName: string; userId: string }) {
     }, 9000)
     window.addEventListener("focus", visible)
     document.addEventListener("visibilitychange", visible)
-    function unload(e: BeforeUnloadEvent) {
-      if (unsaved.current.size) {
-        e.preventDefault()
-        e.returnValue = ""
-      }
-    }
-    window.addEventListener("beforeunload", unload)
     return () => {
       active = false
+      controller.abort()
       clearTimeout(firstRead)
       source?.close()
       clearInterval(interval)
       window.removeEventListener("focus", visible)
       document.removeEventListener("visibilitychange", visible)
-      window.removeEventListener("beforeunload", unload)
     }
-  }, [refresh])
+  }, [refresh, pauseReceiptSync])
   function update(r: Receipt) {
     setRows((prev) => deleted.current.has(r.id) ? prev : merge(prev, [r]))
   }

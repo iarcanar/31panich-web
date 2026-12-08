@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useReducer, useRef, type KeyboardEvent } from "react"
-import { checkoutDisplay, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react"
+import { checkoutCloseoutApi, checkoutGroupLimit, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
+import { checkoutDisplay, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
@@ -12,6 +13,23 @@ const keys: ReadonlyArray<[CheckoutKey, string, string?]> = [
   ["1", "1"], ["2", "2"], ["3", "3"], ["+", "+", "บวก"],
   ["backspace", "⌫", "ลบตัวเลขหลักสุดท้าย"], ["0", "0"], [".", ".", "จุดทศนิยม"], ["=", "=", "เท่ากับ"],
 ]
+
+type CloseoutLedger = {
+  attempt: { id: string; snapshot: string } | null
+  history: CheckoutCloseout[]
+}
+
+const historyDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
+
+function readLedger(key: string): CloseoutLedger {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(key) ?? "null") as CloseoutLedger | null
+    if (stored && Array.isArray(stored.history)) return stored
+  } catch {
+    // A missing browser cache starts with an empty history.
+  }
+  return { attempt: null, history: [] }
+}
 
 function readSavedCheckout(key: string) {
   try {
@@ -33,7 +51,18 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const resultLine = useRef<HTMLOutputElement>(null)
   const [state, dispatch] = useReducer(reduceCheckout, storageKey, readSavedCheckout)
   const savedState = useRef(state)
-  const { result, expression, canAdd, error, groups, total } = checkoutDisplay(state)
+  const ledgerKey = storageKey + ":closeouts"
+  const [ledger, setLedger] = useState(() => readLedger(ledgerKey))
+  const ledgerRef = useRef(ledger)
+  const [showHistory, setShowHistory] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState("")
+  const savingRef = useRef(false)
+  const { result, expression, canAdd, error, groups, total } = useMemo(() => checkoutDisplay(state), [state])
+  const amounts = useMemo(() => closeoutAmounts(state), [state])
+  const snapshot = useMemo(() => amounts ? JSON.stringify(amounts) : "", [amounts])
+  const alreadyClosed = ledger.attempt?.snapshot === snapshot &&
+    ledger.history.some((row) => row.id === ledger.attempt?.id)
 
   useLayoutEffect(() => {
     if (state === savedState.current) return
@@ -43,7 +72,13 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     } catch {
       // The mounted calculator can still be used when browser storage is unavailable.
     }
-  }, [state, storageKey])
+    if (state.working.phase === "empty" && !state.groups.length && ledgerRef.current.attempt) {
+      const next = { ...ledgerRef.current, attempt: null }
+      ledgerRef.current = next
+      setLedger(next)
+      persistLedger(ledgerKey, next)
+    }
+  }, [state, storageKey, ledgerKey])
 
   useEffect(() => {
     const element = dialog.current
@@ -58,16 +93,16 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [groups.length])
+  }, [groups.length, showHistory])
 
   useEffect(() => {
     for (const line of [expressionLine.current, resultLine.current]) {
       if (line) line.scrollLeft = line.scrollWidth
     }
-  }, [open, expression, result, error])
+  }, [open, showHistory, expression, result, error])
 
   function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+    if (showHistory || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
     if (event.key === "Enter" && event.target instanceof Element && event.target.closest("button")) return
     const key = event.key === "Enter" ? "=" : event.key === "Backspace" ? "backspace" : event.key
     const entry = keys.find(([value]) => value === key)
@@ -77,20 +112,81 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     dispatch(entry[0])
   }
 
+  function updateLedger(next: CloseoutLedger) {
+    ledgerRef.current = next
+    setLedger(next)
+    persistLedger(ledgerKey, next)
+  }
+
+  async function closeout() {
+    if (!amounts || alreadyClosed || savingRef.current) return
+    if (amounts.length > checkoutGroupLimit) {
+      setSaveError("รายการเกิน 2,000 ชุด กรุณาแบ่งยอด")
+      return
+    }
+    savingRef.current = true
+    setSaving(true)
+    setSaveError("")
+    try {
+      const previous = ledgerRef.current.attempt
+      const attempt = previous?.snapshot === snapshot ? previous : { id: crypto.randomUUID(), snapshot }
+      updateLedger({ ...ledgerRef.current, attempt })
+      const response = await fetch(checkoutCloseoutApi, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: attempt.id, amounts }),
+        signal: AbortSignal.timeout(12_000),
+      })
+      const data = await response.json() as { closeout?: CheckoutCloseout; error?: string }
+      if (!response.ok || !data.closeout) throw new Error(data.error || "บันทึกไม่สำเร็จ")
+      const closed = data.closeout
+      const latest = ledgerRef.current
+      updateLedger({ ...latest, history: [closed, ...latest.history.filter((row) => row.id !== closed.id)].slice(0, 30) })
+    } catch (issue) {
+      setSaveError(issue instanceof Error && issue.message === "กรุณาเข้าสู่ระบบอีกครั้ง"
+        ? issue.message : "ปิดยอดยังไม่สำเร็จ ยอดยังอยู่ กดปิดยอดเพื่อลองใหม่")
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
   return (
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading" onKeyDown={onKeyDown}
       onCancel={(event) => event.preventDefault()}>
       <header className={styles.header}>
+        <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
+          onClick={() => setShowHistory((showing) => !showing)}
+        >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
         <h2 ref={heading} tabIndex={-1} id="checkout-heading">คิดเงิน</h2>
         <button
           type="button"
           className={styles.close}
           tabIndex={-1}
-          onClick={(event) => { if (event.detail > 0) onClose() }}
+          onClick={(event) => {
+            if (event.detail > 0) {
+              setShowHistory(false)
+              onClose()
+            }
+          }}
           aria-label="ปิดเครื่องคิดเงิน"
         >×</button>
       </header>
-      <div className={styles.body}>
+      <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
+        <h3>ประวัติปิดยอด</h3>
+        {ledger.history.length ? (
+          <ul>
+            {ledger.history.map((row) => (
+              <li key={row.id}>
+                <time dateTime={row.closedAt}>{historyDate.format(new Date(row.closedAt))}</time>
+                <span>{row.count} รายการ</span>
+                <strong>{groupDigits(row.total)} บาท</strong>
+              </li>
+            ))}
+          </ul>
+        ) : <p>ยังไม่มีประวัติปิดยอดในเครื่องนี้</p>}
+      </section>
+      {!showHistory && <div className={styles.body}>
         <section className={styles.summary} aria-label="รายการสะสม">
           <div className={styles.summaryHead}>
             <h3>ยอดสะสม</h3>
@@ -118,9 +214,23 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               <button type="button" key={key} aria-label={name} onClick={() => dispatch(key)}>{label}</button>
             ))}
           </div>
-          <button type="button" className={styles.add} disabled={!canAdd} onClick={() => dispatch("add-group")}>รวม</button>
+          <div className={styles.actions}>
+            <button type="button" className={styles.add} disabled={!canAdd} onClick={() => dispatch("add-group")}>รวม</button>
+            <button type="button" className={styles.finish} disabled={!amounts || saving || alreadyClosed} onClick={closeout}>
+              {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : "ปิดยอด"}
+            </button>
+          </div>
+          {saveError && <p className={styles.saveError} role="status">{saveError}</p>}
         </section>
-      </div>
+      </div>}
     </dialog>
   )
+}
+
+function persistLedger(key: string, ledger: CloseoutLedger) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(ledger))
+  } catch {
+    // The active session can still show the saved closeout.
+  }
 }
