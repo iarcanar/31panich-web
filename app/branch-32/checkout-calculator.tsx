@@ -3,8 +3,10 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { checkoutCloseoutApi, checkoutGroupLimit, isCheckoutAmounts, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
+import { mirrorRowLimit, type MirrorView } from "@/lib/branch-32-mirror-types"
 import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import CheckoutHistory, { type CheckoutHistoryEntry } from "./checkout-history"
+import CheckoutMirrorHost from "./checkout-mirror-host"
 import { useCheckoutButtonSound } from "./checkout-sound"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
@@ -172,6 +174,20 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
   const received = cash.method === "custom" ? cash.custom : cash.method
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
+  const mirrorView = useMemo<MirrorView>(() => showHistory ? { view: "paused" } : {
+    view: "checkout",
+    expression: expression.slice(-2_000),
+    current: error || result,
+    subtotal: total,
+    amountDue: due !== null ? groupDigits(due) : null,
+    received: /\d/.test(received) ? groupDigits(received) : null,
+    change: change && !change.short ? change.amount : null,
+    shortfall: change?.short ? change.amount : null,
+    rows: groups.slice(0, mirrorRowLimit),
+    rowCount: groups.length,
+    saving,
+    error: !!error,
+  }, [showHistory, expression, result, error, total, due, received, change?.amount, change?.short, groups, saving])
   const attempt = ledger.attempt
   const pending = attempt && !wasClosed(ledger, attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
@@ -445,14 +461,17 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       }}>
       <div ref={surface} className={styles.surface}>
         <header className={styles.header}>
-          <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
-            onClick={() => {
-              enterArmed.current = false
-              if (showHistory) focusCalculator()
-              setCustomCashOpen(false)
-              setShowHistory((showing) => !showing)
-            }}
-          >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
+          <div className={styles.headerActions}>
+            <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
+              onClick={() => {
+                enterArmed.current = false
+                if (showHistory) focusCalculator()
+                setCustomCashOpen(false)
+                setShowHistory((showing) => !showing)
+              }}
+            >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
+            <CheckoutMirrorHost open={open} view={mirrorView} />
+          </div>
           <h2 ref={heading} tabIndex={-1} id="checkout-heading">คิดเงิน</h2>
           <div className={styles.windowControls}>
             <button type="button" className={styles.fullscreenToggle} aria-pressed={!!fullscreen}
