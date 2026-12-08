@@ -20,6 +20,11 @@ const cashNotes = ["1000", "500", "100"] as const
 type CashPayment = { method: "" | typeof cashNotes[number] | "custom"; custom: string }
 const emptyCash: CashPayment = { method: "", custom: "" }
 const cashAmountPattern = /^\d{0,16}(?:\.\d{0,2})?$/
+const mobileCalculator = "(max-width: 699px)"
+
+function updateGroupFade(element: HTMLOListElement) {
+  element.dataset.more = String(element.scrollTop + element.clientHeight < element.scrollHeight - 1)
+}
 
 function readCash(key: string): CashPayment {
   try {
@@ -32,25 +37,42 @@ function readCash(key: string): CashPayment {
   return emptyCash
 }
 
+type CloseoutAttempt = { id: string; snapshot: string; detached?: boolean }
 type CloseoutLedger = {
-  attempt: { id: string; snapshot: string } | null
+  attempt: CloseoutAttempt | null
   history: CheckoutHistoryEntry[]
+}
+
+function attemptAmounts(attempt: CloseoutAttempt | null) {
+  try {
+    const amounts: unknown = JSON.parse(attempt?.snapshot ?? "null")
+    return isCheckoutAmounts(amounts) ? amounts : null
+  } catch {
+    return null
+  }
+}
+
+function mergeHistory(preferred: CheckoutHistoryEntry[], other: CheckoutHistoryEntry[]) {
+  const byId = new Map([...other, ...preferred].map((row) => [row.id, row]))
+  return [...byId.values()].sort((a, b) => b.closedAt.localeCompare(a.closedAt)).slice(0, 30)
 }
 
 function readLedger(key: string): CloseoutLedger {
   try {
     const stored = JSON.parse(window.localStorage.getItem(key) ?? "null") as CloseoutLedger | null
     if (stored && Array.isArray(stored.history)) {
-      let snapshot: unknown
-      try { snapshot = JSON.parse(stored.attempt?.snapshot ?? "null") } catch {}
-      const amounts = isCheckoutAmounts(snapshot) ? snapshot : undefined
-      const history = stored.history.sort((a, b) => b.closedAt.localeCompare(a.closedAt))
+      const amounts = attemptAmounts(stored.attempt)
+      const history = stored.history.filter((row) => row && typeof row.id === "string" &&
+        typeof row.closedAt === "string" && Number.isFinite(Date.parse(row.closedAt)) &&
+        Number.isSafeInteger(row.count) && typeof row.total === "string" && /^-?\d+\.\d{2}$/.test(row.total))
+        .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
       return {
-        attempt: stored.attempt,
+        attempt: amounts && typeof stored.attempt?.id === "string" ? stored.attempt : null,
         history: history.map((row, index) => ({
           ...row,
-          customerNumber: row.customerNumber ?? history.length - index,
-          amounts: row.amounts ?? (row.id === stored.attempt?.id && amounts?.length === row.count &&
+          customerNumber: Number.isSafeInteger(row.customerNumber) && row.customerNumber > 0
+            ? row.customerNumber : history.length - index,
+          amounts: isCheckoutAmounts(row.amounts) ? row.amounts : (row.id === stored.attempt?.id && amounts?.length === row.count &&
             checkoutTotal(amounts) === row.total ? amounts : undefined),
         })),
       }
@@ -91,17 +113,21 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const [cash, setCash] = useState(() => readCash(cashKey))
   const [customCashOpen, setCustomCashOpen] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
+  const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia(mobileCalculator).matches)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState("")
   const savingRef = useRef(false)
   const { result, expression, canAdd, error, groups, total } = useMemo(() => checkoutDisplay(state), [state])
+  const displayedGroups = mobile ? [...groups].reverse() : groups
   const amounts = useMemo(() => closeoutAmounts(state), [state])
   const snapshot = useMemo(() => amounts ? JSON.stringify(amounts) : "", [amounts])
   const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
   const received = cash.method === "custom" ? cash.custom : cash.method
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
-  const alreadyClosed = ledger.attempt?.snapshot === snapshot &&
-    ledger.history.some((row) => row.id === ledger.attempt?.id)
+  const attempt = ledger.attempt
+  const pending = attempt && !ledger.history.some((row) => row.id === attempt.id) ? attempt : null
+  const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
+  const alreadyClosed = lockedDraft && !pending
 
   useLayoutEffect(() => {
     if (state === savedState.current) return
@@ -111,15 +137,9 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     } catch {
       // The mounted calculator can still be used when browser storage is unavailable.
     }
-    if (state.working.phase === "empty" && !state.groups.length && ledgerRef.current.attempt) {
-      const next = { ...ledgerRef.current, attempt: null }
-      ledgerRef.current = next
-      setLedger(next)
-      persistLedger(ledgerKey, next)
-    }
-  }, [state, storageKey, ledgerKey])
+  }, [state, storageKey])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current
     if (open && element && !element.open) {
       element.setAttribute("closedby", "none")
@@ -131,8 +151,18 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   }, [open])
 
   useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [groups.length, showHistory])
+    const media = window.matchMedia(mobileCalculator)
+    function resize() { setMobile(media.matches) }
+    media.addEventListener("change", resize)
+    return () => media.removeEventListener("change", resize)
+  }, [])
+
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!element || !open) return
+    element.scrollTop = mobile ? 0 : element.scrollHeight
+    updateGroupFade(element)
+  }, [groups.length, mobile, open, showHistory])
 
   useEffect(() => {
     for (const line of [expressionLine.current, resultLine.current]) {
@@ -158,7 +188,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       } else {
         enterArmed.current = true
         heading.current?.focus({ preventScroll: true })
-        dispatch("=")
+        if (!lockedDraft) dispatch("=")
       }
       return
     }
@@ -196,14 +226,17 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   function clearCheckout() {
     focusCalculator()
+    if (attempt && !attempt.detached) {
+      updateLedger({ ...ledgerRef.current, attempt: pending ? { ...pending, detached: true } : null })
+    }
     setCustomCashOpen(false)
     updateCash(emptyCash)
     dispatch("clear-all")
   }
 
   function pressKey(key: CheckoutKey) {
-    if (alreadyClosed && /^[0-9.]$/.test(key)) {
-      updateLedger({ ...ledgerRef.current, attempt: null })
+    if (lockedDraft) {
+      if (!/^[0-9.-]$/.test(key) && key !== "sign" && key !== "clear") return
       clearCheckout()
     } else {
       focusCalculator()
@@ -213,19 +246,21 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   function addGroup() {
     focusCalculator()
-    dispatch("add-group")
+    if (!lockedDraft) dispatch("add-group")
   }
 
   function updateLedger(next: CloseoutLedger) {
-    ledgerRef.current = next
-    setLedger(next)
-    persistLedger(ledgerKey, next)
+    const updated = { ...next, history: mergeHistory(next.history, readLedger(ledgerKey).history) }
+    ledgerRef.current = updated
+    setLedger(updated)
+    persistLedger(ledgerKey, updated)
   }
 
   async function closeout() {
-    if (!amounts || alreadyClosed || savingRef.current) return
+    const submitted = pending ? attemptAmounts(pending) : amounts
+    if (!submitted || alreadyClosed || savingRef.current) return
     focusCalculator()
-    if (amounts.length > checkoutGroupLimit) {
+    if (submitted.length > checkoutGroupLimit) {
       setSaveError("รายการเกิน 2,000 ชุด กรุณาแบ่งยอด")
       return
     }
@@ -233,24 +268,23 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     setSaving(true)
     setSaveError("")
     try {
-      const previous = ledgerRef.current.attempt
-      const attempt = previous?.snapshot === snapshot ? previous : { id: crypto.randomUUID(), snapshot }
+      const attempt = pending ?? { id: crypto.randomUUID(), snapshot }
       updateLedger({ ...ledgerRef.current, attempt })
       const response = await fetch(checkoutCloseoutApi, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: attempt.id, amounts }),
+        body: JSON.stringify({ id: attempt.id, amounts: submitted }),
         signal: AbortSignal.timeout(12_000),
       })
       const data = await response.json() as { closeout?: CheckoutCloseout; error?: string }
       if (!response.ok || !data.closeout) throw new Error(data.error || "บันทึกไม่สำเร็จ")
       const latest = ledgerRef.current
-      const existing = latest.history.find((row) => row.id === data.closeout?.id)
-      const customerNumber = existing?.customerNumber ?? Math.max(0, ...latest.history.map((row) => row.customerNumber)) + 1
+      const known = mergeHistory(readLedger(ledgerKey).history, latest.history)
+      const existing = known.find((row) => row.id === data.closeout?.id)
+      const customerNumber = existing?.customerNumber ?? Math.max(0, ...known.map((row) => row.customerNumber)) + 1
       const closed = { ...data.closeout, customerNumber }
-      const history = [closed, ...latest.history.filter((row) => row.id !== closed.id)]
-        .sort((a, b) => b.closedAt.localeCompare(a.closedAt)).slice(0, 30)
-      updateLedger({ ...latest, history })
+      const history = mergeHistory([closed], known)
+      updateLedger({ attempt: latest.attempt?.detached ? null : latest.attempt, history })
     } catch (issue) {
       setSaveError(issue instanceof Error && issue.message === "กรุณาเข้าสู่ระบบอีกครั้ง"
         ? issue.message : "ปิดยอดยังไม่สำเร็จ ยอดยังอยู่ กดปิดยอดเพื่อลองใหม่")
@@ -340,19 +374,24 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               <button type="submit">เสร็จ</button>
             </form>
           </section>
-          <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว">
-            {groups.map((amount, index) => (
-              <li key={index}>
-                <span>ชุดที่ {index + 1}</span>
-                <strong>{amount}</strong>
-                <button type="button" aria-label={`ลบชุดที่ ${index + 1}`} onClick={() => {
-                  focusCalculator()
-                  dispatch({ removeGroup: index })
-                }}>×</button>
-              </li>
-            ))}
-          </ol>
-          {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
+          <div className={styles.groupViewport}>
+            <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว" onScroll={(event) => updateGroupFade(event.currentTarget)}>
+              {displayedGroups.map((amount, position) => {
+                const index = mobile ? groups.length - position - 1 : position
+                return (
+                  <li key={index}>
+                    <span>รายการที่ {index + 1}</span>
+                    <strong>{amount}</strong>
+                    <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
+                      focusCalculator()
+                      dispatch({ removeGroup: index })
+                    }}>×</button>
+                  </li>
+                )
+              })}
+            </ol>
+            {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
+          </div>
         </section>
         <section ref={calculator} className={styles.calculator} aria-label="เครื่องคิดเลข">
           <div className={styles.display}>
@@ -365,11 +404,11 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
             ))}
           </div>
           <div className={styles.actions}>
-            <button type="button" className={styles.add} disabled={!canAdd} onClick={addGroup}
-              title="กด Enter สองครั้งเพื่อรวมยอด">รวม</button>
-            <button type="button" className={styles.finish} disabled={!amounts || saving || alreadyClosed} onClick={closeout}>
-              {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : "ปิดยอด"}
+            <button type="button" className={styles.finish} disabled={(!amounts && !pending) || saving || alreadyClosed} onClick={closeout}>
+              {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : pending && !lockedDraft ? "ลองปิดยอดเดิม" : "ปิดยอด"}
             </button>
+            <button type="button" className={styles.add} disabled={!canAdd || lockedDraft} onClick={addGroup}
+              title="กด Enter สองครั้งเพื่อรวมยอด">รวม</button>
           </div>
           {saveError && <p className={styles.saveError} role="status">{saveError}</p>}
         </section>

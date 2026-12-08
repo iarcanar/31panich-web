@@ -1,15 +1,45 @@
 import { checkoutTotal } from "@/app/branch-32/checkout-math"
-import { ReceiptError, receiptBody, receiptId, receiptJSON, receiptResponse, requireBranchUser } from "@/lib/branch-32"
+import { ReceiptError, receiptId, receiptJSON, receiptResponse, requireBranchUser } from "@/lib/branch-32"
 import { isCheckoutAmounts, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
 import { redis } from "@/lib/blob-store"
 
 const dev = globalThis as typeof globalThis & { branch32Closeouts?: Map<string, CheckoutCloseout> }
 const local = dev.branch32Closeouts ??= new Map<string, CheckoutCloseout>()
 
+async function closeoutBody(request: Request) {
+  const maxBytes = 64 * 1024
+  const tooLarge = () => new ReceiptError(413, "ข้อมูลปิดยอดใหญ่เกินกำหนด")
+  if (Number(request.headers.get("content-length")) > maxBytes) throw tooLarge()
+  if (!request.body) throw new ReceiptError(400, "ข้อมูลปิดยอดไม่ถูกต้อง")
+  const reader = request.body.getReader()
+  const decoder = new TextDecoder()
+  let length = 0
+  let text = ""
+  try {
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      length += chunk.value.byteLength
+      if (length > maxBytes) {
+        void reader.cancel().catch(() => {})
+        throw tooLarge()
+      }
+      text += decoder.decode(chunk.value, { stream: true })
+    }
+    const data: unknown = JSON.parse(text + decoder.decode())
+    if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>
+  } catch (error) {
+    if (error instanceof ReceiptError) throw error
+  } finally {
+    reader.releaseLock()
+  }
+  throw new ReceiptError(400, "ข้อมูลปิดยอดไม่ถูกต้อง")
+}
+
 export async function POST(request: Request) {
   try {
     const user = await requireBranchUser(request)
-    const body = await receiptBody(request)
+    const body = await closeoutBody(request)
     const id = receiptId(body.id)
     const { amounts } = body
     if (!isCheckoutAmounts(amounts)) {

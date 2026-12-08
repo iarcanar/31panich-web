@@ -12,12 +12,16 @@ type Working = {
   phase: "empty" | "entry" | "operator" | "result"
   expression: string
   error: string | null
+  roundedResult?: string
 }
 type CheckoutState = { working: Working; groups: readonly string[] }
 
 const Decimal = Big()
 Decimal.DP = 24
 Decimal.RM = Decimal.roundHalfUp
+const Cents = Big()
+Cents.DP = 2
+Cents.RM = Cents.roundHalfUp
 const maxEntryDigits = 16
 const maxTerms = 40
 const symbols = { "+": "+", "-": "−", "*": "×", "/": "÷" } as const
@@ -37,7 +41,9 @@ export function restoreCheckout(raw: string | null): CheckoutState {
         !Array.isArray(working.terms) || working.terms.length > maxTerms ||
         !working.terms.every((term) => term && isAmount(term.value) && Object.hasOwn(symbols, term.next)) ||
         (working.phase === "operator" && !working.terms.length)) return initialCheckout
-    return { working, groups }
+    const roundedResult = typeof working.roundedResult === "string" && /^-?\d{1,17}\.\d{2}$/.test(working.roundedResult)
+      ? working.roundedResult : undefined
+    return { working: { ...working, roundedResult }, groups }
   } catch {
     return initialCheckout
   }
@@ -57,24 +63,35 @@ function decimal(value: string) {
   return Decimal(value.endsWith(".") ? value.slice(0, -1) : value)
 }
 
-function evaluate(terms: readonly Term[], entry: string): Big {
-  let result = Decimal(0)
+function evaluate(terms: readonly Term[], entry: string, rounding = Decimal): Big {
+  let sum = Decimal(0)
+  let sumDivisor = Decimal(1)
   let product = decimal(terms[0]?.value ?? entry)
+  let divisor = Decimal(1)
+  // Keep division exact until the result is displayed or rounded to satang.
+  function addProduct() {
+    sum = sum.times(divisor).plus(product.times(sumDivisor))
+    sumDivisor = sumDivisor.times(divisor)
+  }
   for (const [index, term] of terms.entries()) {
     const operand = decimal(terms[index + 1]?.value ?? entry)
     switch (term.next) {
-      case "+": result = result.plus(product); product = operand; break
-      case "-": result = result.plus(product); product = operand.neg(); break
+      case "+":
+      case "-":
+        addProduct()
+        product = term.next === "+" ? operand : operand.neg()
+        divisor = Decimal(1)
+        break
       case "*": product = product.times(operand); break
       case "/":
         if (operand.eq(0)) throw Error("หารด้วยศูนย์ไม่ได้")
-        product = product.div(operand)
+        divisor = divisor.times(operand)
         break
     }
   }
-  const value = result.plus(product)
-  if (value.abs().gte("10000000000000000")) throw Error("ผลลัพธ์มีขนาดใหญ่เกินไป")
-  return value
+  addProduct()
+  if (sum.abs().gte(sumDivisor.abs().times("10000000000000000"))) throw Error("ผลลัพธ์มีขนาดใหญ่เกินไป")
+  return rounding(sum).div(sumDivisor)
 }
 
 function calculationError(working: Working, issue: unknown): Working {
@@ -116,13 +133,14 @@ function typeKey(working: Working, key: CheckoutKey): Working {
       const value = last && (last.next === "+" || last.next === "-")
         ? evaluate(working.terms.slice(0, -1), last.value).times(ratio)
         : ratio
-      return { ...working, entry: value.toFixed(), phase: "entry", expression: "" }
+      return { ...working, entry: value.round(Decimal.DP).toFixed(), phase: "entry", expression: "" }
     })
   }
   if (key === "=") {
     if (working.phase !== "entry" || working.error) return working
     return tryCalculation(working, () => ({
       ...emptyWorking, entry: evaluate(working.terms, working.entry).toFixed(), phase: "result",
+      roundedResult: evaluate(working.terms, working.entry, Cents).toFixed(2),
       expression: working.terms.length ? expressionFor(working.terms) + " " + groupDigits(working.entry) + " =" : "",
     }))
   }
@@ -134,6 +152,9 @@ function typeKey(working: Working, key: CheckoutKey): Working {
     if (working.phase === "operator") {
       const last = working.terms[working.terms.length - 1]
       return { ...working, terms: [...working.terms.slice(0, -1), { ...last, next: key }] }
+    }
+    if (working.terms.at(-1)?.next === "/" && decimal(working.entry).eq(0)) {
+      return { ...working, error: "หารด้วยศูนย์ไม่ได้" }
     }
     if (working.terms.length >= maxTerms) return { ...working, error: "รายการคำนวณยาวเกินไป กรุณาแบ่งเป็นอีกก้อน" }
     return { ...working, terms: [...working.terms, { value: working.entry, next: key }], phase: "operator", expression: "" }
@@ -163,7 +184,8 @@ export function reduceCheckout(state: CheckoutState, action: CheckoutAction): Ch
   }
   if (!hasEntry(working) || working.error) return state
   try {
-    const amount = evaluate(working.terms, working.entry).toFixed(2)
+    const amount = working.phase === "result" && working.roundedResult !== undefined
+      ? working.roundedResult : evaluate(working.terms, working.entry, Cents).toFixed(2)
     return { working: emptyWorking, groups: [...state.groups, amount] }
   } catch (issue) {
     return { ...state, working: calculationError(working, issue) }

@@ -76,14 +76,14 @@ export default function CheckoutHistory({ history }: { history: CheckoutHistoryE
           <h3 ref={detailHeading} tabIndex={-1}>ลูกค้า {selected.customerNumber}</h3>
           <time dateTime={selected.closedAt}>{historyDate.format(new Date(selected.closedAt))}</time>
           {selected.amounts ? (
-            <ol className={styles.historyAmounts} aria-label="ยอดแยกแต่ละชุด" tabIndex={0}>
+            <ol className={styles.historyAmounts} aria-label="ยอดแยกแต่ละรายการ" tabIndex={0}>
               {selected.amounts.map((amount, index) => (
-                <li key={index}><span>ชุดที่ {index + 1}</span><strong>{groupDigits(amount)} บาท</strong></li>
+                <li key={index}><span>รายการที่ {index + 1}</span><strong>{groupDigits(amount)} บาท</strong></li>
               ))}
             </ol>
           ) : <p className={styles.historyLegacy}>ยอดนี้บันทึกไว้เป็นยอดรวม</p>}
           <div className={styles.historyTotal}>
-            <span>รวม {selected.count} ชุด</span><strong>{groupDigits(selected.total)} บาท</strong>
+            <span>รวม {selected.count} รายการ</span><strong>{groupDigits(selected.total)} บาท</strong>
           </div>
         </div>
       )}
