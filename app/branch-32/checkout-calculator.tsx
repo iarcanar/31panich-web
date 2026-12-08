@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { checkoutCloseoutApi, checkoutGroupLimit, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
 import { checkoutDisplay, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import ConfirmDelete from "./confirm-delete"
@@ -46,6 +46,8 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const calculator = useRef<HTMLElement>(null)
+  const enterArmed = useRef(false)
   const list = useRef<HTMLOListElement>(null)
   const expressionLine = useRef<HTMLDivElement>(null)
   const resultLine = useRef<HTMLOutputElement>(null)
@@ -101,15 +103,63 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     }
   }, [open, showHistory, expression, result, error])
 
-  function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
-    if (showHistory || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
-    if (event.key === "Enter" && event.target instanceof Element && event.target.closest("button")) return
-    const key = event.key === "Enter" ? "=" : event.key === "Backspace" ? "backspace" : event.key
+  const onCalculatorKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!dialog.current?.open) return
+    if (showHistory || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
+      enterArmed.current = false
+      return
+    }
+    if (event.key === "Enter") {
+      if (event.target instanceof Element && event.target.closest("button") && !calculator.current?.contains(event.target)) {
+        enterArmed.current = false
+        return
+      }
+      event.preventDefault()
+      if (event.repeat) return
+      if (enterArmed.current) {
+        addGroup()
+      } else {
+        enterArmed.current = true
+        heading.current?.focus({ preventScroll: true })
+        dispatch("=")
+      }
+      return
+    }
+    enterArmed.current = false
+    const key = event.key === "Backspace" ? "backspace" : event.key
     const entry = keys.find(([value]) => value === key)
     if (!entry) return
     event.preventDefault()
+    pressKey(entry[0])
+  })
+
+  useEffect(() => {
+    if (!open) return
+    function keydown(event: KeyboardEvent) { onCalculatorKey(event) }
+    window.addEventListener("keydown", keydown, true)
+    return () => {
+      window.removeEventListener("keydown", keydown, true)
+      enterArmed.current = false
+    }
+  }, [open])
+
+  function focusCalculator() {
+    enterArmed.current = false
     heading.current?.focus({ preventScroll: true })
-    dispatch(entry[0])
+  }
+
+  function pressKey(key: CheckoutKey) {
+    focusCalculator()
+    if (alreadyClosed && /^[0-9.]$/.test(key)) {
+      updateLedger({ ...ledgerRef.current, attempt: null })
+      dispatch("clear-all")
+    }
+    dispatch(key)
+  }
+
+  function addGroup() {
+    focusCalculator()
+    dispatch("add-group")
   }
 
   function updateLedger(next: CloseoutLedger) {
@@ -120,6 +170,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   async function closeout() {
     if (!amounts || alreadyClosed || savingRef.current) return
+    focusCalculator()
     if (amounts.length > checkoutGroupLimit) {
       setSaveError("รายการเกิน 2,000 ชุด กรุณาแบ่งยอด")
       return
@@ -152,11 +203,15 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   }
 
   return (
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading" onKeyDown={onKeyDown}
+    <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading"
       onCancel={(event) => event.preventDefault()}>
       <header className={styles.header}>
         <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
-          onClick={() => setShowHistory((showing) => !showing)}
+          onClick={() => {
+            enterArmed.current = false
+            if (showHistory) focusCalculator()
+            setShowHistory((showing) => !showing)
+          }}
         >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
         <h2 ref={heading} tabIndex={-1} id="checkout-heading">คิดเงิน</h2>
         <button
@@ -190,7 +245,10 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
         <section className={styles.summary} aria-label="รายการสะสม">
           <div className={styles.summaryHead}>
             <h3>ยอดสะสม</h3>
-            <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={() => dispatch("clear-all")} />
+            <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={() => {
+              focusCalculator()
+              dispatch("clear-all")
+            }} />
           </div>
           <p className={styles.total} aria-live="polite"><span>฿</span> {total}</p>
           <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว">
@@ -198,24 +256,28 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               <li key={index}>
                 <span>ชุดที่ {index + 1}</span>
                 <strong>{amount}</strong>
-                <button type="button" aria-label={`ลบชุดที่ ${index + 1}`} onClick={() => dispatch({ removeGroup: index })}>×</button>
+                <button type="button" aria-label={`ลบชุดที่ ${index + 1}`} onClick={() => {
+                  focusCalculator()
+                  dispatch({ removeGroup: index })
+                }}>×</button>
               </li>
             ))}
           </ol>
           {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
         </section>
-        <section className={styles.calculator} aria-label="เครื่องคิดเลข">
+        <section ref={calculator} className={styles.calculator} aria-label="เครื่องคิดเลข">
           <div className={styles.display}>
             <div ref={expressionLine} className={styles.expression}>{expression || "ชุดปัจจุบัน"}</div>
             <output ref={resultLine} className={styles.result} data-error={!!error}>{error || result}</output>
           </div>
           <div className={styles.keys}>
             {keys.map(([key, label, name]) => (
-              <button type="button" key={key} aria-label={name} onClick={() => dispatch(key)}>{label}</button>
+              <button type="button" key={key} aria-label={name} onClick={() => pressKey(key)}>{label}</button>
             ))}
           </div>
           <div className={styles.actions}>
-            <button type="button" className={styles.add} disabled={!canAdd} onClick={() => dispatch("add-group")}>รวม</button>
+            <button type="button" className={styles.add} disabled={!canAdd} onClick={addGroup}
+              title="กด Enter สองครั้งเพื่อรวมยอด">รวม</button>
             <button type="button" className={styles.finish} disabled={!amounts || saving || alreadyClosed} onClick={closeout}>
               {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : "ปิดยอด"}
             </button>

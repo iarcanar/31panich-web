@@ -139,8 +139,8 @@ function typeKey(working: Working, key: CheckoutKey): Working {
     return { ...working, terms: [...working.terms, { value: working.entry, next: key }], phase: "operator", expression: "" }
   }
 
-  if (working.phase === "result") return working
-  const context = working.error ? { ...working, entry: "0", error: null } : working
+  const context = working.phase === "result" ? emptyWorking
+    : working.error ? { ...working, entry: "0", error: null } : working
   const entry = context.phase === "entry" ? context.entry : "0"
   if (key === "." && entry.includes(".")) return context
   const negative = entry === "-0" ? "-" : ""
