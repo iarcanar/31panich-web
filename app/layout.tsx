@@ -1,28 +1,21 @@
 import type { Metadata, Viewport } from "next"
-import { Noto_Sans_Thai, Noto_Sans, Prompt } from "next/font/google"
+import { preload } from "react-dom"
 import { Analytics } from "@vercel/analytics/next"
 import ImageContextGuard from "@/components/util/ImageContextGuard"
+// Self-hosted fonts (Noto Sans Thai / Noto Sans / Prompt) — defines --font-thai,
+// --font-latin, --font-display. See header of fonts.css for why not next/font/google.
+import "./fonts.css"
 import "./globals.css"
 
-const notoSansThai = Noto_Sans_Thai({
-  subsets: ["thai"],
-  variable: "--font-thai",
-  weight: ["400", "500", "600", "700"],
-})
-
-const notoSans = Noto_Sans({
-  subsets: ["latin"],
-  variable: "--font-latin",
-  weight: ["400", "500", "600", "700"],
-})
-
-// Display font for tagline (200) and hero title (900).
-// Prompt contrasts with Noto Sans Thai: geometric, modern — 900 carries the sci-fi hero mark.
-const promptDisplay = Prompt({
-  subsets: ["thai", "latin"],
-  variable: "--font-display",
-  weight: ["200", "900"],
-})
+// Same files next/font/google used to preload (thai + latin primary subsets).
+const FONT_PRELOADS = [
+  "/fonts/noto-sans-thai-bfd813093b8ca1bb.woff2",
+  "/fonts/noto-sans-dc6d2a64e9dbf3bc.woff2",
+  "/fonts/prompt-e3e987fa09b297d7.woff2",
+  "/fonts/prompt-5dbc2a3dd809cc2f.woff2",
+  "/fonts/prompt-f8854656dce33769.woff2",
+  "/fonts/prompt-92974b444de4ee08.woff2",
+]
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -63,14 +56,11 @@ export const metadata: Metadata = {
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  for (const href of FONT_PRELOADS) preload(href, { as: "font", type: "font/woff2", crossOrigin: "" })
   return (
     // suppressHydrationWarning: browser extensions inject attributes on <html>
     // (e.g. xk-pk-bridge) before React hydrates — only silences this element's attrs
-    <html
-      lang="th"
-      className={`${notoSansThai.variable} ${notoSans.variable} ${promptDisplay.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="th" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://res.cloudinary.com" />
         <link rel="preconnect" href="https://i.imgur.com" />
