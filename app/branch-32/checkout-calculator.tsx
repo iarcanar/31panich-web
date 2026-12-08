@@ -5,6 +5,7 @@ import { flushSync } from "react-dom"
 import { checkoutCloseoutApi, checkoutGroupLimit, isCheckoutAmounts, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
 import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import CheckoutHistory, { type CheckoutHistoryEntry } from "./checkout-history"
+import { useCheckoutButtonSound } from "./checkout-sound"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
@@ -117,6 +118,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState("")
   const savingRef = useRef(false)
+  const playButtonSound = useCheckoutButtonSound()
   const { result, expression, canAdd, error, groups, total } = useMemo(() => checkoutDisplay(state), [state])
   const displayedGroups = mobile ? [...groups].reverse() : groups
   const amounts = useMemo(() => closeoutAmounts(state), [state])
@@ -183,6 +185,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       }
       event.preventDefault()
       if (event.repeat) return
+      playButtonSound()
       if (enterArmed.current) {
         addGroup()
       } else {
@@ -197,6 +200,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     const entry = keys.find(([value]) => value === key)
     if (!entry) return
     event.preventDefault()
+    playButtonSound()
     pressKey(entry[0])
   })
 
@@ -296,7 +300,11 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   return (
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading"
-      onCancel={(event) => event.preventDefault()}>
+      onCancel={(event) => event.preventDefault()} onClickCapture={(event) => {
+        const button = event.target instanceof Element ? event.target.closest("button") : null
+        if (event.isTrusted && button && !button.disabled &&
+            (event.detail > 0 || !button.hasAttribute("data-pointer-only"))) playButtonSound()
+      }}>
       <header className={styles.header}>
         <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
           onClick={() => {
@@ -311,6 +319,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           type="button"
           className={styles.close}
           tabIndex={-1}
+          data-pointer-only=""
           onClick={(event) => {
             if (event.detail > 0) {
               setShowHistory(false)
