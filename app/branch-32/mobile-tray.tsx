@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import TrayIcon, { type DeskPane } from "./tray-icon"
 import s from "./mobile-tray.module.css"
 
@@ -110,6 +111,10 @@ export default function MobileTray({
             <span>{labels[key]}</span>
           </button>
         ))}
+        <Link href="/branch-32/c1" prefetch={false}>
+          <span className={s.productIcon} aria-hidden="true"><span className={s.productNote} /></span>
+          <span>สินค้า</span>
+        </Link>
         <button
           className={s.more}
           type="button"
