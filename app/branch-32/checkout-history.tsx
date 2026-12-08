@@ -9,8 +9,8 @@ export type CheckoutHistoryEntry = CheckoutCloseout & { customerNumber: number }
 
 const historyDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
 
-export default function CheckoutHistory({ history }: { history: CheckoutHistoryEntry[] }) {
-  const [selectedId, setSelectedId] = useState("")
+export default function CheckoutHistory({ history, initialBillId }: { history: CheckoutHistoryEntry[]; initialBillId: string }) {
+  const [selectedId, setSelectedId] = useState(initialBillId)
   const selected = history.find((row) => row.id === selectedId)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const previousRow = useRef<HTMLButtonElement>(null)
@@ -50,7 +50,7 @@ export default function CheckoutHistory({ history }: { history: CheckoutHistoryE
         <h3>ประวัติปิดยอด</h3>
         {history.length ? (
           <div className={styles.historyListFrame}>
-            <ol className={styles.historyList} aria-label="รายการลูกค้า" tabIndex={0}
+            <ol className={styles.historyList} aria-label="รายการยอดบิล" tabIndex={0}
               onScroll={showThumb} onScrollEnd={hideThumb}>
               {history.map((row) => (
                 <li key={row.id}>
@@ -59,7 +59,7 @@ export default function CheckoutHistory({ history }: { history: CheckoutHistoryE
                     hideThumb()
                     setSelectedId(row.id)
                   }}>
-                    <span>ลูกค้า {row.customerNumber}</span>
+                    <span>ยอดบิล {row.customerNumber}</span>
                     <time dateTime={row.closedAt}>{historyDate.format(new Date(row.closedAt))}</time>
                     <span className={styles.historyChevron} aria-hidden="true" />
                   </button>
@@ -72,8 +72,8 @@ export default function CheckoutHistory({ history }: { history: CheckoutHistoryE
       </div>
       {selected && (
         <div className={styles.historyDetail}>
-          <button type="button" className={styles.historyBack} onClick={() => setSelectedId("")}>‹ รายการลูกค้า</button>
-          <h3 ref={detailHeading} tabIndex={-1}>ลูกค้า {selected.customerNumber}</h3>
+          <button type="button" className={styles.historyBack} onClick={() => setSelectedId("")}>‹ รายการยอดบิล</button>
+          <h3 ref={detailHeading} tabIndex={-1}>ยอดบิล {selected.customerNumber}</h3>
           <time dateTime={selected.closedAt}>{historyDate.format(new Date(selected.closedAt))}</time>
           {selected.amounts ? (
             <ol className={styles.historyAmounts} aria-label="ยอดแยกแต่ละรายการ" tabIndex={0}>

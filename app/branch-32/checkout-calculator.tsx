@@ -23,7 +23,7 @@ const emptyCash: CashPayment = { method: "", custom: "" }
 const cashAmountPattern = /^\d{0,16}(?:\.\d{0,2})?$/
 const mobileCalculator = "(max-width: 699px)"
 
-function updateGroupFade(element: HTMLOListElement) {
+function updateGroupFade(element: HTMLDivElement) {
   element.dataset.more = String(element.scrollTop + element.clientHeight < element.scrollHeight - 1)
 }
 
@@ -92,6 +92,16 @@ function readSavedCheckout(key: string) {
   }
 }
 
+function persistEmptyDraft(storageKey: string, cashKey: string) {
+  try {
+    window.localStorage.setItem(cashKey, JSON.stringify(emptyCash))
+    window.localStorage.setItem(storageKey, JSON.stringify(initialCheckout))
+    return true
+  } catch {
+    return false
+  }
+}
+
 export default function CheckoutCalculator({ open, onClose, storageKey }: {
   open: boolean
   onClose: () => void
@@ -103,19 +113,32 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const heading = useRef<HTMLHeadingElement>(null)
   const calculator = useRef<HTMLElement>(null)
   const enterArmed = useRef(false)
-  const list = useRef<HTMLOListElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const activeList = useRef<HTMLOListElement>(null)
   const expressionLine = useRef<HTMLDivElement>(null)
   const resultLine = useRef<HTMLOutputElement>(null)
   const cashInput = useRef<HTMLInputElement>(null)
-  const [state, dispatch] = useReducer(reduceCheckout, storageKey, readSavedCheckout)
-  const savedState = useRef(state)
   const ledgerKey = storageKey + ":closeouts"
-  const [ledger, setLedger] = useState(() => readLedger(ledgerKey))
-  const ledgerRef = useRef(ledger)
   const cashKey = storageKey + ":cash"
-  const [cash, setCash] = useState(() => readCash(cashKey))
+  const [startup] = useState(() => {
+    const ledger = readLedger(ledgerKey)
+    const draft = readSavedCheckout(storageKey)
+    const { attempt } = ledger
+    const acknowledged = !!attempt && ledger.history.some((row) => row.id === attempt.id)
+    const settled = acknowledged && !attempt.detached && attempt.snapshot === JSON.stringify(closeoutAmounts(draft))
+    return {
+      ledger, acknowledged, settled, draft: settled ? initialCheckout : draft,
+      cash: settled ? emptyCash : readCash(cashKey),
+    }
+  })
+  const [state, dispatch] = useReducer(reduceCheckout, startup.draft)
+  const savedState = useRef(state)
+  const [ledger, setLedger] = useState(startup.ledger)
+  const ledgerRef = useRef(ledger)
+  const [cash, setCash] = useState(startup.cash)
   const [customCashOpen, setCustomCashOpen] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
+  const [billToOpen, setBillToOpen] = useState("")
   const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia(mobileCalculator).matches)
   const [fullscreen, setFullscreen] = useState<"viewport" | "native" | null>(null)
   const [saving, setSaving] = useState(false)
@@ -126,6 +149,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const displayedGroups = mobile ? [...groups].reverse() : groups
   const amounts = useMemo(() => closeoutAmounts(state), [state])
   const snapshot = useMemo(() => amounts ? JSON.stringify(amounts) : "", [amounts])
+  const currentSnapshot = useRef(snapshot)
   const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
   const received = cash.method === "custom" ? cash.custom : cash.method
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
@@ -133,6 +157,20 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const pending = attempt && !ledger.history.some((row) => row.id === attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
   const alreadyClosed = lockedDraft && !pending
+  const latestBillId = ledger.history[0]?.id
+
+  useLayoutEffect(() => {
+    currentSnapshot.current = snapshot
+  }, [snapshot])
+
+  useLayoutEffect(() => {
+    if (!startup.acknowledged) return
+    const saved = !startup.settled || persistEmptyDraft(storageKey, cashKey)
+    const ledger = { ...ledgerRef.current, attempt: null }
+    ledgerRef.current = ledger
+    setLedger(ledger)
+    if (saved) persistLedger(ledgerKey, ledger)
+  }, [startup, storageKey, cashKey, ledgerKey])
 
   useLayoutEffect(() => {
     if (state === savedState.current) return
@@ -187,9 +225,9 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   useLayoutEffect(() => {
     const element = list.current
     if (!element || !open) return
-    element.scrollTop = mobile ? 0 : element.scrollHeight
+    element.scrollTop = mobile ? 0 : Math.max(0, (activeList.current?.offsetHeight ?? 0) - element.clientHeight)
     updateGroupFade(element)
-  }, [groups.length, mobile, open, showHistory])
+  }, [groups.length, latestBillId, mobile, open, showHistory])
 
   useEffect(() => {
     for (const line of [expressionLine.current, resultLine.current]) {
@@ -292,9 +330,16 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     if (attempt && !attempt.detached) {
       updateLedger({ ...ledgerRef.current, attempt: pending ? { ...pending, detached: true } : null })
     }
+    resetDraft()
+  }
+
+  function resetDraft() {
     setCustomCashOpen(false)
-    updateCash(emptyCash)
+    setCash(emptyCash)
     dispatch("clear-all")
+    const saved = persistEmptyDraft(storageKey, cashKey)
+    if (saved) savedState.current = initialCheckout
+    return saved
   }
 
   function pressKey(key: CheckoutKey) {
@@ -312,11 +357,11 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     if (!lockedDraft) dispatch("add-group")
   }
 
-  function updateLedger(next: CloseoutLedger) {
+  function updateLedger(next: CloseoutLedger, persist = true) {
     const updated = { ...next, history: mergeHistory(next.history, readLedger(ledgerKey).history) }
     ledgerRef.current = updated
     setLedger(updated)
-    persistLedger(ledgerKey, updated)
+    if (persist) persistLedger(ledgerKey, updated)
   }
 
   async function closeout() {
@@ -347,7 +392,16 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       const customerNumber = existing?.customerNumber ?? Math.max(0, ...known.map((row) => row.customerNumber)) + 1
       const closed = { ...data.closeout, customerNumber }
       const history = mergeHistory([closed], known)
-      updateLedger({ attempt: latest.attempt?.detached ? null : latest.attempt, history })
+      const finished = latest.attempt?.id === closed.id
+      const resetCurrent = finished && !latest.attempt?.detached && currentSnapshot.current === attempt.snapshot
+      if (resetCurrent) {
+        // Persist the acknowledgement before clearing the saved draft.
+        updateLedger({ attempt, history })
+        const saved = resetDraft()
+        updateLedger({ attempt: null, history }, saved)
+      } else {
+        updateLedger({ attempt: finished ? null : latest.attempt, history })
+      }
     } catch (issue) {
       setSaveError(issue instanceof Error && issue.message === "กรุณาเข้าสู่ระบบอีกครั้ง"
         ? issue.message : "ปิดยอดยังไม่สำเร็จ ยอดยังอยู่ กดปิดยอดเพื่อลองใหม่")
@@ -371,6 +425,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               enterArmed.current = false
               if (showHistory) focusCalculator()
               setCustomCashOpen(false)
+              setBillToOpen("")
               setShowHistory((showing) => !showing)
             }}
           >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
@@ -400,7 +455,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           </div>
         </header>
         <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
-          {showHistory && <CheckoutHistory history={ledger.history} />}
+          {showHistory && <CheckoutHistory history={ledger.history} initialBillId={billToOpen} />}
         </section>
         {!showHistory && <div className={styles.body}>
           <section className={styles.summary} aria-label="รายการสะสม">
@@ -453,22 +508,41 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               </form>
             </section>
             <div className={styles.groupViewport}>
-              <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว" onScroll={(event) => updateGroupFade(event.currentTarget)}>
-                {displayedGroups.map((amount, position) => {
-                  const index = mobile ? groups.length - position - 1 : position
-                  return (
-                    <li key={index}>
-                      <span>รายการที่ {index + 1}</span>
-                      <strong>{amount}</strong>
-                      <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
-                        focusCalculator()
-                        dispatch({ removeGroup: index })
-                      }}>×</button>
+              <div ref={list} className={styles.groups} data-empty={!groups.length && !ledger.history.length}
+                onScroll={(event) => updateGroupFade(event.currentTarget)}>
+                <ol ref={activeList} className={styles.activeGroups} aria-label="รายการที่รวมแล้ว">
+                  {displayedGroups.map((amount, position) => {
+                    const index = mobile ? groups.length - position - 1 : position
+                    return (
+                      <li key={index}>
+                        <span>รายการที่ {index + 1}</span>
+                        <strong>{amount}</strong>
+                        <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
+                          focusCalculator()
+                          dispatch({ removeGroup: index })
+                        }}>×</button>
+                      </li>
+                    )
+                  })}
+                </ol>
+                {!!ledger.history.length && <ol aria-label="ยอดบิลที่ปิดแล้ว">
+                  {ledger.history.map((bill) => (
+                    <li key={bill.id}>
+                      <button type="button" className={styles.closedBill} onClick={() => {
+                        enterArmed.current = false
+                        setCustomCashOpen(false)
+                        setBillToOpen(bill.id)
+                        setShowHistory(true)
+                      }}>
+                        <span>ยอดบิล {bill.customerNumber}</span>
+                        <strong>฿{groupDigits(bill.total)}</strong>
+                        <span className={styles.historyChevron} aria-hidden="true" />
+                      </button>
                     </li>
-                  )
-                })}
-              </ol>
-              {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
+                  ))}
+                </ol>}
+              </div>
+              {groups.length === 0 && ledger.history.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
             </div>
           </section>
           <section ref={calculator} className={styles.calculator} aria-label="เครื่องคิดเลข">
