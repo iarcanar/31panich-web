@@ -23,7 +23,7 @@ const emptyCash: CashPayment = { method: "", custom: "" }
 const cashAmountPattern = /^\d{0,16}(?:\.\d{0,2})?$/
 const mobileCalculator = "(max-width: 699px)"
 
-function updateGroupFade(element: HTMLDivElement) {
+function updateGroupFade(element: HTMLOListElement) {
   element.dataset.more = String(element.scrollTop + element.clientHeight < element.scrollHeight - 1)
 }
 
@@ -113,8 +113,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const heading = useRef<HTMLHeadingElement>(null)
   const calculator = useRef<HTMLElement>(null)
   const enterArmed = useRef(false)
-  const list = useRef<HTMLDivElement>(null)
-  const activeList = useRef<HTMLOListElement>(null)
+  const list = useRef<HTMLOListElement>(null)
   const expressionLine = useRef<HTMLDivElement>(null)
   const resultLine = useRef<HTMLOutputElement>(null)
   const cashInput = useRef<HTMLInputElement>(null)
@@ -138,7 +137,6 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const [cash, setCash] = useState(startup.cash)
   const [customCashOpen, setCustomCashOpen] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
-  const [billToOpen, setBillToOpen] = useState("")
   const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia(mobileCalculator).matches)
   const [fullscreen, setFullscreen] = useState<"viewport" | "native" | null>(null)
   const [saving, setSaving] = useState(false)
@@ -157,7 +155,6 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const pending = attempt && !ledger.history.some((row) => row.id === attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
   const alreadyClosed = lockedDraft && !pending
-  const latestBillId = ledger.history[0]?.id
 
   useLayoutEffect(() => {
     currentSnapshot.current = snapshot
@@ -225,9 +222,9 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   useLayoutEffect(() => {
     const element = list.current
     if (!element || !open) return
-    element.scrollTop = mobile ? 0 : Math.max(0, (activeList.current?.offsetHeight ?? 0) - element.clientHeight)
+    element.scrollTop = mobile ? 0 : element.scrollHeight
     updateGroupFade(element)
-  }, [groups.length, latestBillId, mobile, open, showHistory])
+  }, [groups.length, mobile, open, showHistory])
 
   useEffect(() => {
     for (const line of [expressionLine.current, resultLine.current]) {
@@ -425,7 +422,6 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               enterArmed.current = false
               if (showHistory) focusCalculator()
               setCustomCashOpen(false)
-              setBillToOpen("")
               setShowHistory((showing) => !showing)
             }}
           >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
@@ -455,7 +451,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           </div>
         </header>
         <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
-          {showHistory && <CheckoutHistory history={ledger.history} initialBillId={billToOpen} />}
+          {showHistory && <CheckoutHistory history={ledger.history} />}
         </section>
         {!showHistory && <div className={styles.body}>
           <section className={styles.summary} aria-label="รายการสะสม">
@@ -508,41 +504,23 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
               </form>
             </section>
             <div className={styles.groupViewport}>
-              <div ref={list} className={styles.groups} data-empty={!groups.length && !ledger.history.length}
+              <ol ref={list} className={styles.groups} data-empty={!groups.length} aria-label="รายการที่รวมแล้ว"
                 onScroll={(event) => updateGroupFade(event.currentTarget)}>
-                <ol ref={activeList} className={styles.activeGroups} aria-label="รายการที่รวมแล้ว">
-                  {displayedGroups.map((amount, position) => {
-                    const index = mobile ? groups.length - position - 1 : position
-                    return (
-                      <li key={index}>
-                        <span>รายการที่ {index + 1}</span>
-                        <strong>{amount}</strong>
-                        <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
-                          focusCalculator()
-                          dispatch({ removeGroup: index })
-                        }}>×</button>
-                      </li>
-                    )
-                  })}
-                </ol>
-                {!!ledger.history.length && <ol aria-label="ยอดบิลที่ปิดแล้ว">
-                  {ledger.history.map((bill) => (
-                    <li key={bill.id}>
-                      <button type="button" className={styles.closedBill} onClick={() => {
-                        enterArmed.current = false
-                        setCustomCashOpen(false)
-                        setBillToOpen(bill.id)
-                        setShowHistory(true)
-                      }}>
-                        <span>ยอดบิล {bill.customerNumber}</span>
-                        <strong>฿{groupDigits(bill.total)}</strong>
-                        <span className={styles.historyChevron} aria-hidden="true" />
-                      </button>
+                {displayedGroups.map((amount, position) => {
+                  const index = mobile ? groups.length - position - 1 : position
+                  return (
+                    <li key={index}>
+                      <span>รายการที่ {index + 1}</span>
+                      <strong>{amount}</strong>
+                      <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
+                        focusCalculator()
+                        dispatch({ removeGroup: index })
+                      }}>×</button>
                     </li>
-                  ))}
-                </ol>}
-              </div>
-              {groups.length === 0 && ledger.history.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
+                  )
+                })}
+              </ol>
+              {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
             </div>
           </section>
           <section ref={calculator} className={styles.calculator} aria-label="เครื่องคิดเลข">

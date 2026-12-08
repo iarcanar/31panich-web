@@ -9,8 +9,8 @@ export type CheckoutHistoryEntry = CheckoutCloseout & { customerNumber: number }
 
 const historyDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
 
-export default function CheckoutHistory({ history, initialBillId }: { history: CheckoutHistoryEntry[]; initialBillId: string }) {
-  const [selectedId, setSelectedId] = useState(initialBillId)
+export default function CheckoutHistory({ history }: { history: CheckoutHistoryEntry[] }) {
+  const [selectedId, setSelectedId] = useState("")
   const selected = history.find((row) => row.id === selectedId)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const previousRow = useRef<HTMLButtonElement>(null)

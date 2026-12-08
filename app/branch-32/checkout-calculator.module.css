@@ -98,16 +98,9 @@
 .groups { margin-top: 5px; padding: 0; overflow-y: auto; height: clamp(90px, calc(100dvh - 495px), 135px); scroll-padding-top: 45px; overscroll-behavior: contain; }
 .groups[data-empty=true] { height: 0; margin: 0; }
 .groups li { gap: 5px; border-top: 1px solid var(--line); font-size: 14px; min-height: 44px; }
-.activeGroups li:first-child { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.groups li:first-child { position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .groups li span, .empty, .expression { color: var(--soft); }
 .groups strong { margin-left: auto; overflow-wrap: anywhere; }
-.groups .closedBill {
-  display: grid; grid-template-columns: 1fr auto 14px; gap: 10px; align-items: center; width: 100%;
-  padding: 0 10px 0 0; text-align: left; font: inherit; color: var(--ink);
-}
-.groups .closedBill:hover, .groups .closedBill:active { background: color-mix(in srgb, var(--panel), var(--ink) 5%); }
-.groups .closedBill strong { max-width: none; }
-.groups .closedBill .historyChevron { justify-self: end; }
 .empty { font-size: 13px; padding: 4px 0 0; }
 .calculator { display: grid; gap: 6px; padding-top: 8px; }
 .display { text-align: right; min-width: 0; padding: 0 5px; }
