@@ -114,6 +114,32 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.editHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: .3rem .6rem;
+  background: var(--surface);
+}
+.editHeading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .65rem;
+}
+.editHeading .itemHeading {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.editor [id] { scroll-margin-top: 8rem; }
+.editActions {
+  margin-top: .85rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
 .formStage { margin-top: .4rem; font-size: 1.06rem; color: #ddddea; }
 .panel h3, .panel legend { font-weight: 680; }
 .panel p { margin-block: .6rem; }

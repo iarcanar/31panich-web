@@ -68,7 +68,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
     return { ...source.units, sales: source.units.sales.map((sale, i) => ({ ...sale, barcode: i === 0 ? scanned ?? "" : "" })) }
   })
   const initialUnits = useRef(units)
-  const [step, setStep] = useState<"photo" | "details" | "prices">(product ? "details" : "photo")
+  const [step, setStep] = useState<"photo" | "details" | "prices">("photo")
   const [unitEdit, setUnitEdit] = useState<{ index: number; unit: CatalogUnit } | null>(null)
   const [checking, setChecking] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
@@ -248,7 +248,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
     (!unitEdit.unit.barcode.trim() || validCatalogBarcode(normalizeCatalogBarcode(unitEdit.unit.barcode))))
   const canAdvance = editingUnit ? unitReady : step === "photo" || detailsReady
   const title = wizard
-    ? step === "photo" ? "รูปสินค้า" : step === "prices" ? "ราคาขาย" : editingUnit ? "หน่วยขายเพิ่มเติม" : product ? "แก้ไขสินค้า" : "ข้อมูลสินค้าและหน่วย"
+    ? step === "photo" ? "รูปสินค้า" : step === "prices" ? "ราคาขาย" : editingUnit ? "หน่วยขายเพิ่มเติม" : "ข้อมูลสินค้าและหน่วย"
     : template ? "แก้ไขแม่แบบประเภทสินค้า" : product ? "แก้ไขสินค้า" : "สินค้าใหม่"
   const productName = template ? "" : name.trim()
   const previewCode = units ? units.sales.find(({ barcode }) => barcode)?.barcode : scanned
@@ -288,20 +288,27 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
   return (
     <section className={wizard ? s.stepPanel : s.panel} aria-labelledby="catalog-form">
       {wizard && <p className={s.stepLabel}>ขั้นที่ {step === "photo" ? 2 : step === "details" ? 3 : 4} / 4</p>}
-      <div className={s.panelHead}>
-        <h2 className={productName ? s.itemHeading : undefined} id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{productName || title}</h2>
-        {source && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
-        {!wizard && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
+      <div className={product ? s.editHeader : undefined}>
+        <div className={product ? s.editHeading : s.panelHead}>
+          <h2 className={productName ? s.itemHeading : undefined} id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{productName || title}</h2>
+          {source && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
+          {product ? <button type="submit" className={s.primary} form={inputId + "-form"}
+            disabled={!ready || saving || preparing}>{saving ? "กำลังบันทึก…" : "บันทึก"}</button>
+            : !wizard && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
+        </div>
+        {product && !ready && <p className={s.muted}>ตรวจชื่อ ประเภท หน่วย และราคาขายให้ครบ</p>}
+        {product && error && <p className={s.error} role="alert">{error}</p>}
       </div>
       {productName && <h3 className={s.formStage}>{title}</h3>}
       {previewCode && <p className={s.status}>บาร์โค้ด <code>{catalogBarcodePreview(previewCode)}</code></p>}
-      {product && (!wizard || step === "photo" || step === "details" && !editingUnit) && <div className={s.actions}>
-        {wizard && step === "details" && <button type="button" className={s.outline} onClick={() => moveTo("photo")} disabled={checking || saving}>แก้ไขรูปสินค้า</button>}
-        <button type="button" className={s.outline} onClick={() => onCopy(product)} disabled={preparing || checking || saving}>เพิ่มสินค้าคล้ายกัน</button>
+      {product && <div className={s.actions}>
+        <a className={s.outline} href="#catalog-sale-units">แก้ไขราคาและหน่วย</a>
+        <a className={s.outline} href="#catalog-product-photo">แก้ไขรูปสินค้า</a>
+        <button type="button" className={s.outline} onClick={() => onCopy(product)} disabled={preparing || saving}>เพิ่มสินค้าคล้ายกัน</button>
         <details className={s.internalCode}><summary>รหัส C1</summary><code>{product.code}</code></details>
       </div>}
       {template && <p className={s.muted}>ค่าเริ่มต้นนี้ใช้เมื่อเลือกแม่แบบสำหรับสินค้า</p>}
-      <form className={wizard ? s.stepForm : undefined} onSubmit={(event) => {
+      <form id={inputId + "-form"} className={wizard ? s.stepForm : undefined} onSubmit={(event) => {
         if (wizard && step !== "prices") {
           event.preventDefault()
           if (canAdvance) void advance()
@@ -326,7 +333,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
                 <summary>หน่วยซื้อและวิธีนับสต็อก <small>{units.purchase.unit} · {units.stockUnit}</small></summary>
                 {stockFields}
               </details> : stockFields}
-              <div className={s.unitSection}>
+              <div className={s.unitSection} id={product ? "catalog-sale-units" : undefined}>
                 <div className={s.panelHead}>
                   <h3>หน่วยขาย</h3>
                   <button type="button" className={s.outline} disabled={units.sales.length >= maxCatalogSalesUnits}
@@ -377,7 +384,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
                 </div>)}
             </div>
           )}
-          {showPhoto && <section className={wizard ? s.photoStep : s.unitSection} aria-label="แนบรูปสินค้า">
+          {showPhoto && <section className={wizard ? s.photoStep : s.unitSection} id={product ? "catalog-product-photo" : undefined} aria-label="แนบรูปสินค้า">
             {!wizard && <div className={s.panelHead}><h3>รูปสินค้า</h3><small className={s.muted}>ไม่บังคับ</small></div>}
             {wizard && source?.photo && !photo && <figure className={s.referencePhoto}>
               <img src={branchPhotoUrl(catalogPhotoEndpoint, source.id, source.photo.imageId)} className={s.preview} alt="" />
@@ -402,8 +409,10 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
             {photoError && <p className={s.error} role="alert">{photoError}</p>}
           </section>}
         </fieldset>
-        {error && <p className={s.error} role="alert">{error}</p>}
-        {wizard ? <footer className={s.stepActions}>
+        {!product && error && <p className={s.error} role="alert">{error}</p>}
+        {product ? <footer className={s.editActions}>
+          <button type="button" className={s.outline} onClick={onClose} disabled={saving || preparing}>กลับไปสแกน</button>
+        </footer> : wizard ? <footer className={s.stepActions}>
           <button type="button" className={s.outline} disabled={saving || checking || preparing} onClick={goBack}>ย้อนกลับ</button>
           <button type="submit" className={s.primary} disabled={saving || checking || preparing || (step === "prices" ? !ready : !canAdvance)}>
             {saving ? "กำลังบันทึก…" : checking ? "กำลังตรวจรหัส…" : step === "prices" ? "บันทึกสินค้า"

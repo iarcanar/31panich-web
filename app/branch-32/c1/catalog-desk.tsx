@@ -144,7 +144,7 @@ export default function CatalogDesk() {
           <CatalogEditor key={editor.kind === "product" ? editor.id : editor.category.id}
             categories={data.categories}
             draft={editor}
-            wizard={guidedEntry && editor.kind === "product"}
+            wizard={guidedEntry && editor.kind === "product" && !editor.product}
             onClose={copySource ? discardCopy : () => setEditor(null)}
             onCopy={(product) => {
               setCopySource(product); setEditor(null); setBarcode(""); setError(""); setNotice("")
