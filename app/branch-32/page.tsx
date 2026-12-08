@@ -11,5 +11,5 @@ export const metadata: Metadata = {
 
 export default async function Branch32Page() {
   const user = await branchUser()
-  return <ReceiptDesk userName={user?.name ?? null} />
+  return <ReceiptDesk userName={user?.name ?? null} userId={user?.id ?? null} />
 }

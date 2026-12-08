@@ -813,7 +813,7 @@ function withoutKey<T>(record: Record<string, T>, key: string) {
   return copy
 }
 
-function Workspace({ userName }: { userName: string }) {
+function Workspace({ userName, userId }: { userName: string; userId: string }) {
   const router = useRouter()
   const [checkoutOpen, setCheckoutOpen] = useState<boolean | null>(null)
   const [rows, setRows] = useState<Receipt[]>([]),
@@ -1208,7 +1208,14 @@ function Workspace({ userName }: { userName: string }) {
         </div>
         <Image src={catDeskHero} alt="" loading="eager" unoptimized className={s.heroArt} />
       </section>
-      {checkoutOpen !== null && <CheckoutCalculator open={checkoutOpen} onClose={() => setCheckoutOpen(false)} />}
+      {checkoutOpen !== null && (
+        <CheckoutCalculator
+          key={userId}
+          storageKey={"branch32.checkout:v1:" + userId}
+          open={checkoutOpen}
+          onClose={() => setCheckoutOpen(false)}
+        />
+      )}
       {error && (
         <p className={s.error} role="alert">
           {error}
@@ -1431,6 +1438,6 @@ function Workspace({ userName }: { userName: string }) {
     </Frame>
   )
 }
-export default function ReceiptDesk({ userName }: { userName: string | null }) {
-  return userName ? <Workspace userName={userName} /> : <Login />
+export default function ReceiptDesk({ userName, userId }: { userName: string | null; userId: string | null }) {
+  return userName && userId ? <Workspace userName={userName} userId={userId} /> : <Login />
 }

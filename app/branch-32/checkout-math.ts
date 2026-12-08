@@ -25,6 +25,24 @@ const symbols = { "+": "+", "-": "−", "*": "×", "/": "÷" } as const
 const emptyWorking: Working = { entry: "0", terms: [], phase: "empty", expression: "", error: null }
 export const initialCheckout: CheckoutState = { working: emptyWorking, groups: [] }
 
+export function restoreCheckout(raw: string | null): CheckoutState {
+  try {
+    const saved = JSON.parse(raw ?? "null") as Partial<CheckoutState> | null
+    const working = saved?.working
+    const groups = saved?.groups
+    const isAmount = (value: unknown) => typeof value === "string" && /^-?\d+(?:\.\d*)?$/.test(value)
+    if (!working || !Array.isArray(groups) || !groups.every(isAmount) ||
+        !isAmount(working.entry) || !["empty", "entry", "operator", "result"].includes(working.phase) ||
+        typeof working.expression !== "string" || !(working.error === null || typeof working.error === "string") ||
+        !Array.isArray(working.terms) || working.terms.length > maxTerms ||
+        !working.terms.every((term) => term && isAmount(term.value) && Object.hasOwn(symbols, term.next)) ||
+        (working.phase === "operator" && !working.terms.length)) return initialCheckout
+    return { working, groups }
+  } catch {
+    return initialCheckout
+  }
+}
+
 function groupDigits(value: string) {
   const [whole, fraction] = value.split(".")
   const formatted = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
@@ -83,7 +101,7 @@ function typeKey(working: Working, key: CheckoutKey): Working {
     return { ...working, entry: shortened && shortened !== "-" ? shortened : "0", error: null }
   }
   if (key === "sign") {
-    if (working.error) return { ...emptyWorking, entry: "-0", phase: "entry" }
+    if (working.error) return { ...working, entry: "-0", phase: "entry", expression: "", error: null }
     const entry = working.phase === "operator" ? "0" : working.entry
     return {
       ...working, entry: entry.startsWith("-") ? entry.slice(1) : "-" + entry,
@@ -121,7 +139,8 @@ function typeKey(working: Working, key: CheckoutKey): Working {
     return { ...working, terms: [...working.terms, { value: working.entry, next: key }], phase: "operator", expression: "" }
   }
 
-  const context = working.error ? emptyWorking : working
+  if (working.phase === "result") return working
+  const context = working.error ? { ...working, entry: "0", error: null } : working
   const entry = context.phase === "entry" ? context.entry : "0"
   if (key === "." && entry.includes(".")) return context
   const negative = entry === "-0" ? "-" : ""

@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useReducer, useRef, type KeyboardEvent } from "react"
-import { checkoutDisplay, initialCheckout, reduceCheckout, type CheckoutKey } from "./checkout-math"
+import { useEffect, useLayoutEffect, useReducer, useRef, type KeyboardEvent } from "react"
+import { checkoutDisplay, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
@@ -13,18 +13,42 @@ const keys: ReadonlyArray<[CheckoutKey, string, string?]> = [
   ["backspace", "⌫", "ลบตัวเลขหลักสุดท้าย"], ["0", "0"], [".", ".", "จุดทศนิยม"], ["=", "=", "เท่ากับ"],
 ]
 
-export default function CheckoutCalculator({ open, onClose }: { open: boolean; onClose: () => void }) {
+function readSavedCheckout(key: string) {
+  try {
+    return restoreCheckout(window.localStorage.getItem(key))
+  } catch {
+    return initialCheckout
+  }
+}
+
+export default function CheckoutCalculator({ open, onClose, storageKey }: {
+  open: boolean
+  onClose: () => void
+  storageKey: string
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const expressionLine = useRef<HTMLDivElement>(null)
   const resultLine = useRef<HTMLOutputElement>(null)
-  const [state, dispatch] = useReducer(reduceCheckout, initialCheckout)
+  const [state, dispatch] = useReducer(reduceCheckout, storageKey, readSavedCheckout)
+  const savedState = useRef(state)
   const { result, expression, canAdd, error, groups, total } = checkoutDisplay(state)
+
+  useLayoutEffect(() => {
+    if (state === savedState.current) return
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state))
+      savedState.current = state
+    } catch {
+      // The mounted calculator can still be used when browser storage is unavailable.
+    }
+  }, [state, storageKey])
 
   useEffect(() => {
     const element = dialog.current
     if (open && element && !element.open) {
+      element.setAttribute("closedby", "none")
       element.showModal()
       heading.current?.focus({ preventScroll: true })
     } else if (!open && element?.open) {
@@ -45,7 +69,7 @@ export default function CheckoutCalculator({ open, onClose }: { open: boolean; o
   function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
     if (event.key === "Enter" && event.target instanceof Element && event.target.closest("button")) return
-    const key = event.key === "Enter" ? "=" : event.key === "Backspace" ? "backspace" : event.key === "Delete" ? "clear" : event.key
+    const key = event.key === "Enter" ? "=" : event.key === "Backspace" ? "backspace" : event.key
     const entry = keys.find(([value]) => value === key)
     if (!entry) return
     event.preventDefault()
@@ -55,10 +79,16 @@ export default function CheckoutCalculator({ open, onClose }: { open: boolean; o
 
   return (
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading" onKeyDown={onKeyDown}
-      onCancel={event => { event.preventDefault(); onClose() }}>
+      onCancel={(event) => event.preventDefault()}>
       <header className={styles.header}>
         <h2 ref={heading} tabIndex={-1} id="checkout-heading">คิดเงิน</h2>
-        <button type="button" className={styles.close} onClick={onClose} aria-label="ปิดเครื่องคิดเงิน">×</button>
+        <button
+          type="button"
+          className={styles.close}
+          tabIndex={-1}
+          onClick={(event) => { if (event.detail > 0) onClose() }}
+          aria-label="ปิดเครื่องคิดเงิน"
+        >×</button>
       </header>
       <div className={styles.body}>
         <section className={styles.summary} aria-label="รายการสะสม">
