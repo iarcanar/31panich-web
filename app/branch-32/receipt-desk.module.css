@@ -1160,3 +1160,13 @@
 @media (prefers-reduced-motion: reduce) {
   .shell button:active:not(:disabled) > svg { scale: 1; }
 }
+.catalogLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 6px;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .24em;
+}

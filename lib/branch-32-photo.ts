@@ -5,6 +5,7 @@ import { ReceiptError, receiptId } from "./branch-32"
 const photoFolders = {
   receipt: "31-PANICH/branch-32-receipts",
   note: "31-PANICH/branch-32-notes",
+  catalog: "31-PANICH/branch-32-catalog",
 }
 type PhotoKind = keyof typeof photoFolders
 
@@ -21,8 +22,8 @@ export function signBranchPhoto(kind: PhotoKind, id: string) {
     public_id: `${photoFolders[kind]}/${id}/${randomUUID()}`,
     type: "authenticated",
     overwrite: false,
-    format: "jpg",
-    transformation: "a_exif/c_limit,h_3840,w_3840/q_76",
+    format: kind === "catalog" ? "webp" : "jpg",
+    transformation: kind === "catalog" ? "a_exif/c_limit,h_1600,w_1600/q_80" : "a_exif/c_limit,h_3840,w_3840/q_76",
   }
   return {
     uploadUrl: `https://api.cloudinary.com/v1_1/${cloud_name}/image/upload`,
@@ -47,18 +48,18 @@ export function verifyBranchPhoto(kind: PhotoKind, id: string, value: unknown) {
   return { imageId, version }
 }
 
-export async function serveBranchPhoto(imageId: string, version?: number, thumbnail = false) {
+export async function serveBranchPhoto(imageId: string, version?: number, thumbnail = false, format: "jpg" | "webp" = "jpg") {
   cloudPhotoConfig()
   const url = cloudinary.url(imageId, {
     secure: true, type: "authenticated", resource_type: "image",
-    format: "jpg", version, sign_url: true,
+    format, version, sign_url: true,
     ...(thumbnail && { width: 144, height: 144, crop: "fill", gravity: "north", quality: 70 }),
   })
   const photo = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) })
   if (!photo.ok || !photo.body) throw new ReceiptError(502, "โหลดภาพไม่สำเร็จ กรุณาลองอีกครั้ง")
   return new Response(photo.body, {
     headers: {
-      "Content-Type": "image/jpeg",
+      "Content-Type": format === "webp" ? "image/webp" : "image/jpeg",
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

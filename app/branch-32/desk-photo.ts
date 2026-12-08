@@ -10,12 +10,12 @@ export function branchPhotoUrl(endpoint: string, id: string, imageId: string) {
   return endpoint + "?" + new URLSearchParams({ id, imageId })
 }
 
-function encodePhoto(canvas: HTMLCanvasElement, quality: number) {
-  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality))
+function encodePhoto(canvas: HTMLCanvasElement, quality: number, type: string) {
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality))
 }
 
-async function compressPhoto(file: File): Promise<File> {
-  if (file.type === "image/jpeg" && file.size <= 80 * 1024) return file
+export async function prepareBranchPhoto(file: File, catalog = false): Promise<File> {
+  if (!catalog && file.type === "image/jpeg" && file.size <= 80 * 1024) return file
   let bitmap: ImageBitmap | undefined
   let url: string | undefined
   try {
@@ -32,7 +32,7 @@ async function compressPhoto(file: File): Promise<File> {
     const long = Math.max(width, height)
     const short = Math.min(width, height)
     if (!short) return file
-    const scale = long / short >= 2.4
+    const scale = catalog ? Math.min(1, 1600 / long) : long / short >= 2.4
       ? Math.min(1, 3840 / long, 1370 / short, Math.max(2600 / long, 600 / short))
       : Math.min(1, 1660 / long, 1370 / short)
     const canvas = document.createElement("canvas")
@@ -45,10 +45,12 @@ async function compressPhoto(file: File): Promise<File> {
     context.drawImage(source, 0, 0, canvas.width, canvas.height)
     bitmap?.close()
     bitmap = undefined
-    let result = await encodePhoto(canvas, 0.73)
-    if (result && result.size > 180 * 1024) result = await encodePhoto(canvas, 0.63) ?? result
+    const type = catalog ? "image/webp" : "image/jpeg"
+    let result = await encodePhoto(canvas, catalog ? 0.8 : 0.73, type)
+    if (result && !catalog && result.size > 180 * 1024) result = await encodePhoto(canvas, 0.63, type) ?? result
     if (!result || result.size >= file.size) return file
-    return new File([result], file.name.replace(/\.[^.]*$/, "") + ".jpg", { type: "image/jpeg" })
+    const extension = result.type === "image/webp" ? ".webp" : result.type === "image/png" ? ".png" : ".jpg"
+    return new File([result], file.name.replace(/\.[^.]*$/, "") + extension, { type: result.type })
   } catch {
     return file
   } finally {
@@ -69,8 +71,8 @@ async function signPhoto(endpoint: string, id: string) {
   return data as { uploadUrl: string; params: Record<string, string> }
 }
 
-export async function uploadBranchPhoto(endpoint: string, id: string, file: File): Promise<SignedBranchPhoto> {
-  const [data, prepared] = await Promise.all([signPhoto(endpoint, id), compressPhoto(file)])
+export async function uploadBranchPhoto(endpoint: string, id: string, file: File, alreadyPrepared = false): Promise<SignedBranchPhoto> {
+  const [data, prepared] = await Promise.all([signPhoto(endpoint, id), alreadyPrepared ? file : prepareBranchPhoto(file)])
   if (prepared.size > maxBranchPhotoSize) throw Error("ย่อภาพนี้ไม่สำเร็จ กรุณาเลือกภาพขนาดไม่เกิน 15 MB")
   const form = new FormData()
   for (const [key, value] of Object.entries(data.params)) form.append(key, String(value))

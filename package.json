@@ -1,7 +1,7 @@
 {
   "name": "31panich-web",
-  "version": "2.1.73",
-  "adminVersion": "1.12.22",
+  "version": "2.1.74",
+  "adminVersion": "1.12.23",
   "private": true,
   "scripts": {
     "dev": "rimraf .next && next dev --turbopack",
@@ -15,6 +15,7 @@
     "@upstash/redis": "^1.37.0",
     "@vercel/analytics": "^2.0.1",
     "@vercel/blob": "^2.3.1",
+    "@zxing/browser": "0.1.5",
     "big.js": "7.0.1",
     "cloudinary": "^2.9.0",
     "html2canvas": "^1.4.1",

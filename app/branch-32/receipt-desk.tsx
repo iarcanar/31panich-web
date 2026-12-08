@@ -12,6 +12,7 @@ import {
 import { useRouter } from "next/navigation"
 import dynamic from "next/dynamic"
 import Image from "next/image"
+import Link from "next/link"
 import {
   defaultReceiptReceiver,
   offsetReceiptDay,
@@ -1212,6 +1213,7 @@ function Workspace({ userName, userId }: { userName: string; userId: string }) {
               <Icon name="calculator" />
             </button>
           </div>
+          <Link href="/branch-32/c1" prefetch={false} className={s.catalogLink}>C1 เพิ่มข้อมูลสินค้า</Link>
         </div>
         <Image src={catDeskHero} alt="" loading="eager" unoptimized className={s.heroArt} />
       </section>
