@@ -22,9 +22,10 @@ export type MirrorView = { view: "paused" } | {
 }
 
 export type MirrorFrame = { version: 1; sequence: number; payload: MirrorView }
-export type MirrorPair = { id: string; code: string; expiresAt: number }
+export type MirrorRound = { id: string; round: string; expiresAt: number }
+export type MirrorPair = MirrorRound & { code: string }
 export type MirrorHostSignal = { claimed: boolean; answer: string | null }
-export type MirrorViewerSignal = { offer: string | null }
+export type MirrorViewerSignal = { offer: string | null; round: string | null; remembered: boolean }
 
 export function isMirrorId(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{32}$/.test(value)
