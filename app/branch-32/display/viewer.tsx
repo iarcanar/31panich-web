@@ -45,6 +45,7 @@ export default function CheckoutDisplayViewer() {
   const [error, setError] = useState("")
   const [full, setFull] = useState(false)
   const [fullMessage, setFullMessage] = useState("")
+  const [wakeMessage, setWakeMessage] = useState("")
   const [large, setLarge] = useState(false)
   const [view, setView] = useState<Extract<MirrorView, { view: "checkout" }> | null>(null)
 
@@ -300,12 +301,78 @@ export default function CheckoutDisplayViewer() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!full) return
+    const wakeLock = navigator.wakeLock
+    if (!wakeLock) {
+      setWakeMessage("เบราว์เซอร์นี้เปิดจอค้างอัตโนมัติไม่ได้")
+      return
+    }
+
+    let lock: WakeLockSentinel | null = null
+    let pending = false
+    let active = true
+    let away = false
+    const unavailable = "อุปกรณ์ไม่อนุญาตให้เปิดจอค้าง"
+
+    function canAcquire() {
+      return active && !away && !document.hidden && !!screen.current && getFullscreenElement(document) === screen.current
+    }
+
+    function release() {
+      const current = lock
+      lock = null
+      if (current && !current.released) void current.release().catch(() => {})
+    }
+
+    async function acquire() {
+      if (!canAcquire() || pending || (lock && !lock.released)) return
+      pending = true
+      try {
+        const next = await wakeLock.request("screen")
+        if (!canAcquire()) {
+          await next.release()
+          return
+        }
+        lock = next
+        setWakeMessage(next.released ? unavailable : "")
+        next.addEventListener("release", () => {
+          if (lock === next && canAcquire()) setWakeMessage(unavailable)
+        }, { once: true })
+      } catch {
+        if (canAcquire()) setWakeMessage(unavailable)
+      } finally {
+        pending = false
+      }
+    }
+
+    function visibilityChanged() {
+      if (canAcquire()) void acquire()
+      else release()
+    }
+    function leave() { away = true; release() }
+    function restore() { away = false; visibilityChanged() }
+
+    document.addEventListener("visibilitychange", visibilityChanged)
+    window.addEventListener("pagehide", leave)
+    window.addEventListener("pageshow", restore)
+    void acquire()
+    return () => {
+      active = false
+      document.removeEventListener("visibilitychange", visibilityChanged)
+      window.removeEventListener("pagehide", leave)
+      window.removeEventListener("pageshow", restore)
+      release()
+    }
+  }, [full])
+
   async function toggleFullscreen() {
     const element: FullscreenElement | null = screen.current
     if (!element) return
     const doc: FullscreenDocument = document
     const leaving = getFullscreenElement(doc) === element
     setFullMessage("")
+    if (!leaving) setWakeMessage("")
     try {
       if (leaving && doc.fullscreenElement === element && doc.exitFullscreen) await doc.exitFullscreen()
       else if (leaving && doc.webkitExitFullscreen) await doc.webkitExitFullscreen()
@@ -323,12 +390,15 @@ export default function CheckoutDisplayViewer() {
     try { localStorage.setItem(modeKey, next ? "1" : "0") } catch { /* The mode still works for this visit. */ }
   }
 
-  const paymentTotal = view?.paymentReady ? view.amountDue : null
+  const paymentTotal = view?.closed && view.paymentReady ? view.amountDue : null
+  const working = view && !view.closed && (view.expression || view.current !== "0" || view.error)
+  const firstRow = view?.closed === false ? view.rowCount - view.rows.length + 1 : 1
   const total = view?.amountDue ?? view?.subtotal
   const [whole, fraction = ""] = view?.received?.split(".") ?? []
   const received = whole === undefined ? null : `${whole || "0"}.${fraction.padEnd(2, "0")}`
   const difference = view?.shortfall ?? view?.change
   const fullscreenLabel = full ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"
+  const fullscreenNotice = fullMessage || (full ? wakeMessage : "")
 
   return (
     <main ref={screen} className={styles.viewer} data-fullscreen={full}>
@@ -346,7 +416,7 @@ export default function CheckoutDisplayViewer() {
           </button>
         </div>
       </header>
-      {fullMessage && <p className={styles.viewerFullMessage} role="status">{fullMessage}</p>}
+      {fullscreenNotice && <p className={styles.viewerFullMessage} role="status">{fullscreenNotice}</p>}
       {view && (
         <div className={styles.viewerGrid} data-large={large}>
           <section className={styles.billTotal} aria-labelledby="mirror-total">
@@ -368,27 +438,30 @@ export default function CheckoutDisplayViewer() {
           </section>
           <section className={styles.paymentQr} aria-labelledby="mirror-payment">
             <div className={styles.paymentHeading}>
-              <h2 id="mirror-payment">สแกนจ่าย</h2>
-              <p>{paymentTotal ? "กรอกยอดบิลในแอปธนาคาร" : view.saving ? "กำลังปิดยอด" : "รอยอดชำระ"}</p>
+              <h2 id="mirror-payment">{paymentTotal ? "สแกนจ่าย" : view.closed ? "ปิดยอดแล้ว" : "รายการที่คิดเงิน"}</h2>
+              {paymentTotal && <p>กรอกยอดบิลในแอปธนาคาร</p>}
+              {view.saving && <p role="status">กำลังปิดยอด</p>}
             </div>
-            <div className={styles.paymentCode}>
-              {paymentTotal && <Image src={paymentQr} alt="QR รับเงินร้านสามสอง" unoptimized loading="eager" />}
-            </div>
-          </section>
-          {!large && (
-            <section className={styles.viewerDetails} aria-label="รายละเอียดการคิดเงิน">
-              <div>
-                <p className={styles.viewerExpression}>{view.expression || "รายการปัจจุบัน"}</p>
-                <output className={styles.viewerCurrent} data-error={view.error}>{view.current}</output>
+            {paymentTotal ? (
+              <div className={styles.paymentCode}>
+                <Image src={paymentQr} alt="QR รับเงินร้านสามสอง" unoptimized loading="eager" />
               </div>
-              {view.rows.length > 0 && <div>
-                <ol className={styles.viewerRows} aria-label="รายการที่รวมแล้ว">
-                  {view.rows.map((row, index) => <li key={index}><span>รายการที่ {index + 1}</span><strong>{row}</strong></li>)}
-                </ol>
+            ) : !view.closed && (
+              <div className={styles.paymentItems}>
+                {working && <div className={styles.viewerWorking}>
+                  <span>{view.expression || "กำลังคิด"}</span><output data-error={view.error}>{view.current}</output>
+                </div>}
+                {view.rows.length > 0 && <ol className={styles.viewerRows} reversed start={firstRow + view.rows.length - 1}
+                  aria-label="รายการที่รวมแล้ว">
+                  {view.rows.map((row, index) => <li key={firstRow + index}>
+                    <span>รายการที่ {firstRow + index}</span><strong>{row}</strong>
+                  </li>).reverse()}
+                </ol>}
+                {!working && view.rowCount === 0 && <p className={styles.viewerMore}>ยังไม่มีรายการ</p>}
                 {view.rowCount > view.rows.length && <p className={styles.viewerMore}>รวม {view.rowCount} รายการ</p>}
-              </div>}
-            </section>
-          )}
+              </div>
+            )}
+          </section>
         </div>
       )}
     </main>

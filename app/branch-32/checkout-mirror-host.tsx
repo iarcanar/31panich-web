@@ -64,7 +64,7 @@ export default function CheckoutMirrorHost({ open, view, storageKey }: { open: b
     const run = runRef.current
     if (!run) return
     const reliable = view.view !== previous.view || (view.view === "checkout" && previous.view === "checkout" &&
-      (view.paymentReady !== previous.paymentReady || view.saving !== previous.saving ||
+      (view.closed !== previous.closed || view.paymentReady !== previous.paymentReady || view.saving !== previous.saving ||
        (view.paymentReady && view.amountDue !== previous.amountDue)))
     sendView(run, reliable)
   }, [open, view])

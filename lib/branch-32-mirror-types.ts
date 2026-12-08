@@ -14,6 +14,7 @@ export type MirrorView = { view: "paused" } | {
   subtotal: string
   amountDue: string | null
   paymentReady?: boolean
+  closed?: boolean
   received: string | null
   change: string | null
   shortfall: string | null
@@ -49,6 +50,7 @@ export function readMirrorFrame(data: unknown): MirrorFrame | null {
     if (view?.view !== "checkout" || !text(view.expression, 2_000) || !text(view.current, 150) ||
         !text(view.subtotal, 80) || !amount(view.amountDue) || !amount(view.received) ||
         (view.paymentReady !== undefined && typeof view.paymentReady !== "boolean") ||
+        (view.closed !== undefined && typeof view.closed !== "boolean") ||
         !amount(view.change) || !amount(view.shortfall) || typeof view.saving !== "boolean" ||
         typeof view.error !== "boolean" || !Array.isArray(view.rows) || view.rows.length > mirrorRowLimit ||
         !view.rows.every((row) => text(row, 80)) || !Number.isSafeInteger(view.rowCount) ||

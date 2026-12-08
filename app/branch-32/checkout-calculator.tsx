@@ -164,6 +164,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const [fullscreen, setFullscreen] = useState<"viewport" | "native" | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState("")
+  const [closedDisplay, setClosedDisplay] = useState<Extract<MirrorView, { view: "checkout" }> | null>(null)
   const savingRef = useRef(false)
   const playButtonSound = useCheckoutButtonSound()
   const { result, expression, canAdd, error, groups, total } = useMemo(() => checkoutDisplay(state), [state])
@@ -173,24 +174,24 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const currentSnapshot = useRef(snapshot)
   const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
   const received = cash.method === "custom" ? cash.custom : cash.method
+  const currentReceived = useRef(received)
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
-  const paymentReady = !saving && due !== null && Number(due) > 0 &&
-    (state.working.phase === "empty" || state.working.phase === "result")
-  const mirrorView = useMemo<MirrorView>(() => !open || showHistory ? { view: "paused" } : {
+  const mirrorView = useMemo<MirrorView>(() => !open || showHistory ? { view: "paused" } : closedDisplay ?? {
     view: "checkout",
     expression: expression.slice(-2_000),
     current: error || result,
     subtotal: total,
     amountDue: due !== null ? groupDigits(due) : null,
-    paymentReady,
+    paymentReady: false,
+    closed: false,
     received: /\d/.test(received) ? groupDigits(received) : null,
     change: change && !change.short ? change.amount : null,
     shortfall: change?.short ? change.amount : null,
-    rows: groups.slice(0, mirrorRowLimit),
+    rows: groups.slice(-mirrorRowLimit),
     rowCount: groups.length,
     saving,
     error: !!error,
-  }, [open, showHistory, expression, result, error, total, due, paymentReady, received, change?.amount, change?.short, groups, saving])
+  }, [open, showHistory, closedDisplay, expression, result, error, total, due, received, change?.amount, change?.short, groups, saving])
   const attempt = ledger.attempt
   const pending = attempt && !wasClosed(ledger, attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
@@ -198,7 +199,8 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   useLayoutEffect(() => {
     currentSnapshot.current = snapshot
-  }, [snapshot])
+    currentReceived.current = received
+  }, [snapshot, received])
 
   useLayoutEffect(() => {
     if (!startup.acknowledged) return
@@ -371,6 +373,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   }
 
   function resetDraft() {
+    setClosedDisplay(null)
     setCustomCashOpen(false)
     setCash(emptyCash)
     dispatch("clear-all")
@@ -386,6 +389,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     } else {
       focusCalculator()
     }
+    setClosedDisplay(null)
     dispatch(key)
   }
 
@@ -441,7 +445,19 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
       if (resetCurrent) {
         // Persist the acknowledgement before clearing the saved draft.
         updateLedger({ ...updated, attempt })
+        const finalTotal = groupDigits(closed.total)
+        const cashReceived = currentReceived.current
+        const cashEntered = /\d/.test(cashReceived)
+        const finalChange = cashEntered ? checkoutChange(closed.total, cashReceived) : null
         const saved = resetDraft()
+        setClosedDisplay({
+          view: "checkout", closed: true, paymentReady: Number(closed.total) > 0,
+          expression: "", current: "0", subtotal: finalTotal, amountDue: finalTotal,
+          received: cashEntered ? groupDigits(cashReceived) : null,
+          change: finalChange && !finalChange.short ? finalChange.amount : null,
+          shortfall: finalChange?.short ? finalChange.amount : null,
+          rows: [], rowCount: 0, saving: false, error: false,
+        })
         updateLedger({ ...updated, attempt: null }, saved)
       } else {
         updateLedger({ ...updated, attempt: finished ? null : latest.attempt })
