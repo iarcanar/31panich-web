@@ -154,9 +154,10 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
   function goBack() {
     if (editingUnit || step === "prices") moveTo("details")
     else if (step === "details") moveTo("photo")
+    else if (source) onClose()
     else {
-      const changed = name !== (source?.name ?? product?.name ?? "") ||
-        categoryId !== (source?.categoryId ?? product?.categoryId ?? "") || units !== initialUnits.current || photo || removePhoto
+      const changed = name !== (product?.name ?? "") ||
+        categoryId !== (product?.categoryId ?? "") || units !== initialUnits.current || photo || removePhoto
       if (!changed || window.confirm("ออกจากหน้านี้และทิ้งข้อมูลที่ยังไม่ได้บันทึกหรือไม่")) onClose()
     }
   }
@@ -281,6 +282,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
       {wizard && <p className={s.stepLabel}>ขั้นที่ {step === "photo" ? 2 : step === "details" ? 3 : 4} / 4</p>}
       <div className={s.panelHead}>
         <h2 id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{title}</h2>
+        {source && <button type="button" className={s.textButton} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
         {!wizard && <button type="button" className={s.textButton} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
       </div>
       {product && (!wizard || step === "photo") && <div className={s.actions}>

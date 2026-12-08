@@ -106,6 +106,15 @@ export default function CatalogDesk() {
     }
   }
 
+  function discardCopy() {
+    setEditor(null)
+    setCopySource(null)
+    setBarcode("")
+    setError("")
+    setCamera(false)
+    setMobileView("choose")
+  }
+
   function finish(product: CatalogProduct) {
     setNotice("บันทึก " + product.name + " แล้ว · " + product.code)
     setEditor(null)
@@ -136,7 +145,7 @@ export default function CatalogDesk() {
             categories={data.categories}
             draft={editor}
             wizard={guidedEntry && editor.kind === "product"}
-            onClose={() => setEditor(null)}
+            onClose={copySource ? discardCopy : () => setEditor(null)}
             onCopy={(product) => {
               setCopySource(product); setEditor(null); setBarcode(""); setError(""); setNotice("")
               setCamera(false); setMobileView("choose")
@@ -177,9 +186,9 @@ export default function CatalogDesk() {
                 }}>เพิ่มสินค้าที่ไม่มีบาร์โค้ด</button>
               </div>}
               {camera && <CatalogCamera onScan={onScan} onClose={() => { setCamera(false); setMobileView("choose") }} />}
-              {guidedEntry && mobileView === "choose" && <button type="button" className={s.registryLink + " " + s.textButton}
-                onClick={() => { setError(""); if (copySource) setCopySource(null); else setMobileView("products") }}>
-                {copySource ? "ยกเลิกการเพิ่มสินค้าคล้ายกัน" : "ดูสินค้าที่บันทึกแล้ว"}
+              {(copySource || mobile && mobileView === "choose") && <button type="button" className={s.registryLink + " " + s.textButton}
+                disabled={busy} onClick={copySource ? discardCopy : () => { setError(""); setMobileView("products") }}>
+                {copySource ? "ยกเลิกการเพิ่ม" : "ดูสินค้าที่บันทึกแล้ว"}
               </button>}
             </section>}
             {(!guidedEntry || mobileView === "products") && <section className={mobile ? s.stepPanel : s.panel} aria-labelledby="catalog-recent">
