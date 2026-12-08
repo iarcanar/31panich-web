@@ -36,6 +36,7 @@ import s from "./receipt-desk.module.css"
 const loadPanel = () => <p className={s.panelLoading} role="status">กำลังโหลด…</p>
 const OpeningPanel = dynamic(() => import("./opening-panel"), { loading: loadPanel })
 const DeskNotes = dynamic(() => import("./desk-notes"), { loading: loadPanel })
+const CheckoutCalculator = dynamic(() => import("./checkout-calculator"))
 const pendingFields = ["create:", "kind:", "fields:", "photo:"] as const
 const totalFormat = new Intl.NumberFormat("th-TH")
 
@@ -49,6 +50,7 @@ const authApi = "/api/branch-32/auth"
 const accountApi = "/api/branch-32/account"
 const paths = {
   plus: "M12 5v14M5 12h14",
+  calculator: "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 4h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
   camera:
     "M3 7h4l2-3h6l2 3h4v13H3z M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0",
   paper:
@@ -813,6 +815,7 @@ function withoutKey<T>(record: Record<string, T>, key: string) {
 
 function Workspace({ userName }: { userName: string }) {
   const router = useRouter()
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean | null>(null)
   const [rows, setRows] = useState<Receipt[]>([]),
     [open, setOpen] = useState(""),
     [editing, setEditing] = useState<Set<string>>(new Set())
@@ -1188,13 +1191,24 @@ function Workspace({ userName }: { userName: string }) {
           <h1>
             โต๊ะรับบิล<span>.</span>
           </h1>
-          <div className={s.createActions} aria-label="สร้างบิลใหม่">
-            <button className={s.primary} onClick={() => add("cash")}><Icon name="plus"/>บิลร้าน32</button>
-            <button className={s.secondaryCreate} onClick={() => add("supplier")}><Icon name="plus"/>ใบวางบิล</button>
+          <div className={s.createActions} role="group" aria-label="งานโต๊ะรับบิล">
+            <button type="button" className={s.primary} onClick={() => add("cash")}><Icon name="plus" />บิลร้าน32</button>
+            <button type="button" className={s.secondaryCreate} onClick={() => add("supplier")}><Icon name="plus" />ใบวางบิล</button>
+            <button
+              type="button"
+              className={s.calculatorAction}
+              aria-label="คิดเงิน"
+              title="คิดเงิน"
+              aria-haspopup="dialog"
+              onClick={() => setCheckoutOpen(true)}
+            >
+              <Icon name="calculator" />
+            </button>
           </div>
         </div>
         <Image src={catDeskHero} alt="" loading="eager" unoptimized className={s.heroArt} />
       </section>
+      {checkoutOpen !== null && <CheckoutCalculator open={checkoutOpen} onClose={() => setCheckoutOpen(false)} />}
       {error && (
         <p className={s.error} role="alert">
           {error}

@@ -1,6 +1,6 @@
 {
   "name": "31panich-web",
-  "version": "2.1.54",
+  "version": "2.1.55",
   "adminVersion": "1.12.17",
   "private": true,
   "scripts": {
@@ -15,6 +15,7 @@
     "@upstash/redis": "^1.37.0",
     "@vercel/analytics": "^2.0.1",
     "@vercel/blob": "^2.3.1",
+    "big.js": "7.0.1",
     "cloudinary": "^2.9.0",
     "html2canvas": "^1.4.1",
     "jsbarcode": "^3.12.3",
@@ -24,6 +25,7 @@
     "sharp": "^0.34.5"
   },
   "devDependencies": {
+    "@types/big.js": "7.0.0",
     "@types/jsbarcode": "^3.11.4",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",

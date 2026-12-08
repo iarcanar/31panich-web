@@ -1,0 +1,161 @@
+import Big from "big.js"
+
+type Operator = "+" | "-" | "*" | "/"
+type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+export type CheckoutKey = Digit | Operator | "." | "=" | "%" | "sign" | "backspace" | "clear"
+type CheckoutAction = CheckoutKey | "add-group" | "clear-all" | { removeGroup: number }
+
+type Term = { value: string; next: Operator }
+type Working = {
+  entry: string
+  terms: readonly Term[]
+  phase: "empty" | "entry" | "operator" | "result"
+  expression: string
+  error: string | null
+}
+type CheckoutState = { working: Working; groups: readonly string[] }
+
+const Decimal = Big()
+Decimal.DP = 24
+Decimal.RM = Decimal.roundHalfUp
+const maxEntryDigits = 16
+const maxTerms = 40
+const symbols = { "+": "+", "-": "−", "*": "×", "/": "÷" } as const
+
+const emptyWorking: Working = { entry: "0", terms: [], phase: "empty", expression: "", error: null }
+export const initialCheckout: CheckoutState = { working: emptyWorking, groups: [] }
+
+function groupDigits(value: string) {
+  const [whole, fraction] = value.split(".")
+  const formatted = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return fraction === undefined ? formatted : formatted + "." + fraction
+}
+
+function expressionFor(terms: readonly Term[]) {
+  return terms.map(({ value, next }) => groupDigits(value) + " " + symbols[next]).join(" ")
+}
+
+function decimal(value: string) {
+  return Decimal(value.endsWith(".") ? value.slice(0, -1) : value)
+}
+
+function evaluate(terms: readonly Term[], entry: string): Big {
+  let result = Decimal(0)
+  let product = decimal(terms[0]?.value ?? entry)
+  for (const [index, term] of terms.entries()) {
+    const operand = decimal(terms[index + 1]?.value ?? entry)
+    switch (term.next) {
+      case "+": result = result.plus(product); product = operand; break
+      case "-": result = result.plus(product); product = operand.neg(); break
+      case "*": product = product.times(operand); break
+      case "/":
+        if (operand.eq(0)) throw Error("หารด้วยศูนย์ไม่ได้")
+        product = product.div(operand)
+        break
+    }
+  }
+  const value = result.plus(product)
+  if (value.abs().gte("10000000000000000")) throw Error("ผลลัพธ์มีขนาดใหญ่เกินไป")
+  return value
+}
+
+function calculationError(working: Working, issue: unknown): Working {
+  return { ...working, error: issue instanceof Error ? issue.message : "คำนวณไม่ได้" }
+}
+
+function tryCalculation(working: Working, action: () => Working): Working {
+  try {
+    return action()
+  } catch (issue) {
+    return calculationError(working, issue)
+  }
+}
+
+function hasEntry(working: Working) {
+  return working.phase === "entry" || working.phase === "result"
+}
+
+function typeKey(working: Working, key: CheckoutKey): Working {
+  if (key === "clear") return emptyWorking
+  if (key === "backspace") {
+    if (working.phase !== "entry") return working
+    const shortened = working.entry.slice(0, -1)
+    return { ...working, entry: shortened && shortened !== "-" ? shortened : "0", error: null }
+  }
+  if (key === "sign") {
+    if (working.error) return { ...emptyWorking, entry: "-0", phase: "entry" }
+    const entry = working.phase === "operator" ? "0" : working.entry
+    return {
+      ...working, entry: entry.startsWith("-") ? entry.slice(1) : "-" + entry,
+      phase: "entry", expression: "",
+    }
+  }
+  if (key === "%") {
+    if (!hasEntry(working) || working.error) return working
+    return tryCalculation(working, () => {
+      const ratio = decimal(working.entry).times("0.01")
+      const last = working.terms.at(-1)
+      const value = last && (last.next === "+" || last.next === "-")
+        ? evaluate(working.terms.slice(0, -1), last.value).times(ratio)
+        : ratio
+      return { ...working, entry: value.toFixed(), phase: "entry", expression: "" }
+    })
+  }
+  if (key === "=") {
+    if (working.phase !== "entry" || working.error) return working
+    return tryCalculation(working, () => ({
+      ...emptyWorking, entry: evaluate(working.terms, working.entry).toFixed(), phase: "result",
+      expression: working.terms.length ? expressionFor(working.terms) + " " + groupDigits(working.entry) + " =" : "",
+    }))
+  }
+  if (key === "+" || key === "-" || key === "*" || key === "/") {
+    if (working.error) return working
+    if (working.phase === "empty") {
+      return key === "-" ? { ...working, entry: "-0", phase: "entry" } : working
+    }
+    if (working.phase === "operator") {
+      const last = working.terms[working.terms.length - 1]
+      return { ...working, terms: [...working.terms.slice(0, -1), { ...last, next: key }] }
+    }
+    if (working.terms.length >= maxTerms) return { ...working, error: "รายการคำนวณยาวเกินไป กรุณาแบ่งเป็นอีกก้อน" }
+    return { ...working, terms: [...working.terms, { value: working.entry, next: key }], phase: "operator", expression: "" }
+  }
+
+  const context = working.error ? emptyWorking : working
+  const entry = context.phase === "entry" ? context.entry : "0"
+  if (key === "." && entry.includes(".")) return context
+  const negative = entry === "-0" ? "-" : ""
+  const next = key !== "." && (entry === "0" || entry === "-0")
+    ? negative + key
+    : entry + key
+  if (next.replace(/[^0-9]/g, "").length > maxEntryDigits) return context
+  return { ...context, entry: next, phase: "entry", expression: "" }
+}
+
+export function reduceCheckout(state: CheckoutState, action: CheckoutAction): CheckoutState {
+  if (action === "clear-all") return initialCheckout
+  if (typeof action === "object") {
+    return { ...state, groups: state.groups.filter((_, index) => index !== action.removeGroup) }
+  }
+  const { working } = state
+  if (action !== "add-group") return { ...state, working: typeKey(working, action) }
+  if (!hasEntry(working) || working.error) return state
+  try {
+    const amount = evaluate(working.terms, working.entry).toFixed(2)
+    return { working: emptyWorking, groups: [...state.groups, amount] }
+  } catch (issue) {
+    return { ...state, working: calculationError(working, issue) }
+  }
+}
+
+export function checkoutDisplay({ working, groups }: CheckoutState) {
+  const prefix = expressionFor(working.terms)
+  return {
+    result: groupDigits(working.entry),
+    expression: prefix || working.expression,
+    canAdd: hasEntry(working) && !working.error,
+    error: working.error,
+    groups: groups.map(groupDigits),
+    total: groupDigits(groups.reduce((sum, amount) => sum.plus(amount), Decimal(0)).toFixed(2)),
+  }
+}

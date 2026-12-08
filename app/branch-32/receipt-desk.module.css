@@ -1001,7 +1001,30 @@
   overflow: hidden;
   background: transparent;
 }
-.createActions { display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
+.receiptColumn .hero > div:first-child { max-width: 100%; }
+.createActions { display:flex; gap:6px; margin-top:20px; }
+.createActions :is(.primary,.secondaryCreate) {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 10px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.createActions :is(.primary,.secondaryCreate) svg { width: 15px; height: 15px; }
+.createActions .calculatorAction {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--gold);
+  background: #282a20;
+}
+.calculatorAction:hover { background: #363728; }
+.calculatorAction svg { width: 22px; height: 22px; }
 .hero .createActions .primary { margin:0; }
 .secondaryCreate { display:flex; align-items:center; justify-content:center; gap:7px; min-height:42px; padding:9px 15px; border:1px solid #71663d; border-radius:5px; background:#302f21; color:#ffe585; font-weight:700; font-size:calc(14px * var(--desk-scale, 1)); }
 .secondaryCreate:hover { background:#413d26; }
@@ -1015,7 +1038,10 @@
 }
 @media(max-width:600px) {
   .createActions {margin-top:14px;gap:6px;}
-  .createActions button {padding:8px 10px;}
+  .createActions :is(.primary,.secondaryCreate) {padding-block:8px;}
+}
+@media (max-width: 360px) {
+  .createActions :is(.primary,.secondaryCreate) svg { display: none; }
 }
 .pane { min-width:0; }
 .shell[data-branch-font=small] {--desk-scale:.9}
@@ -1027,7 +1053,7 @@
 .shell[data-branch-theme=light] :is(.fields input,.fields textarea,.login input) {background:#fffdf6;border-color:#bdae91;color:var(--text)}
 .shell[data-branch-theme=light] .fields .noteInput textarea {background:transparent}
 .shell[data-branch-theme=light] :is(.primary,.primary:hover){background:#f5ce4a;color:#352809}
-.shell[data-branch-theme=light] .secondaryCreate {background:#f5e5af;border-color:#c6a754;color:#51400d}
+.shell[data-branch-theme=light] :is(.secondaryCreate,.calculatorAction) {background:#f5e5af;border-color:#c6a754;color:#51400d}
 .shell[data-branch-theme=light] .status[data-state=failed],.shell[data-branch-theme=light] .error {color:#8c371e!important}
 .shell[data-branch-theme=light] .drop>button svg {color:#69551e}
 .shell[data-branch-theme=light] .fields :is(input,textarea)::placeholder {color:#796d5c}
