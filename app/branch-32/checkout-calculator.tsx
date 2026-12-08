@@ -98,6 +98,8 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   storageKey: string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const surface = useRef<HTMLDivElement>(null)
+  const switchingFullscreen = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const calculator = useRef<HTMLElement>(null)
   const enterArmed = useRef(false)
@@ -115,6 +117,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const [customCashOpen, setCustomCashOpen] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia(mobileCalculator).matches)
+  const [fullscreen, setFullscreen] = useState<"viewport" | "native" | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState("")
   const savingRef = useRef(false)
@@ -154,9 +157,31 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   useEffect(() => {
     const media = window.matchMedia(mobileCalculator)
-    function resize() { setMobile(media.matches) }
+    function resize() {
+      setMobile(media.matches)
+      if (media.matches) {
+        setFullscreen(null)
+        if (document.fullscreenElement === surface.current) void document.exitFullscreen().catch(() => {})
+      }
+    }
     media.addEventListener("change", resize)
     return () => media.removeEventListener("change", resize)
+  }, [])
+
+  useEffect(() => {
+    function syncFullscreen() {
+      if (document.fullscreenElement === surface.current) {
+        if (!dialog.current?.open || window.matchMedia(mobileCalculator).matches) {
+          void document.exitFullscreen().catch(() => {})
+        } else {
+          setFullscreen("native")
+        }
+      } else {
+        setFullscreen((mode) => mode === "native" ? null : mode)
+      }
+    }
+    document.addEventListener("fullscreenchange", syncFullscreen)
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen)
   }, [])
 
   useLayoutEffect(() => {
@@ -174,6 +199,12 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   const onCalculatorKey = useEffectEvent((event: KeyboardEvent) => {
     if (!dialog.current?.open) return
+    if (event.key === "Escape" && fullscreen === "viewport") {
+      event.preventDefault()
+      setFullscreen(null)
+      focusCalculator()
+      return
+    }
     if (showHistory || event.target === cashInput.current || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
       enterArmed.current = false
       return
@@ -217,6 +248,34 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   function focusCalculator() {
     enterArmed.current = false
     heading.current?.focus({ preventScroll: true })
+  }
+
+  async function toggleFullscreen() {
+    const element = surface.current
+    if (!element || switchingFullscreen.current) return
+    focusCalculator()
+    if (fullscreen === "viewport") {
+      setFullscreen(null)
+      return
+    }
+    switchingFullscreen.current = true
+    try {
+      if (document.fullscreenElement === element) {
+        await document.exitFullscreen().catch(() => {})
+        return
+      }
+      if (document.fullscreenEnabled && typeof element.requestFullscreen === "function") {
+        try {
+          await element.requestFullscreen()
+          return
+        } catch {
+          // Embedded or restricted browsers can still fill the viewport.
+        }
+      }
+      if (dialog.current?.open && !window.matchMedia(mobileCalculator).matches) setFullscreen("viewport")
+    } finally {
+      switchingFullscreen.current = false
+    }
   }
 
   function updateCash(next: CashPayment) {
@@ -299,129 +358,140 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   }
 
   return (
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading"
+    <dialog ref={dialog} className={styles.dialog} aria-labelledby="checkout-heading" data-expanded={fullscreen}
       onCancel={(event) => event.preventDefault()} onClickCapture={(event) => {
         const button = event.target instanceof Element ? event.target.closest("button") : null
         if (event.isTrusted && button && !button.disabled &&
             (event.detail > 0 || !button.hasAttribute("data-pointer-only"))) playButtonSound()
       }}>
-      <header className={styles.header}>
-        <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
-          onClick={() => {
-            enterArmed.current = false
-            if (showHistory) focusCalculator()
-            setCustomCashOpen(false)
-            setShowHistory((showing) => !showing)
-          }}
-        >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
-        <h2 ref={heading} tabIndex={-1} id="checkout-heading">คิดเงิน</h2>
-        <button
-          type="button"
-          className={styles.close}
-          tabIndex={-1}
-          data-pointer-only=""
-          onClick={(event) => {
-            if (event.detail > 0) {
-              setShowHistory(false)
+      <div ref={surface} className={styles.surface}>
+        <header className={styles.header}>
+          <button type="button" className={styles.historyToggle} aria-expanded={showHistory} aria-controls="checkout-history"
+            onClick={() => {
+              enterArmed.current = false
+              if (showHistory) focusCalculator()
               setCustomCashOpen(false)
-              onClose()
-            }
-          }}
-          aria-label="ปิดเครื่องคิดเงิน"
-        >×</button>
-      </header>
-      <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
-        {showHistory && <CheckoutHistory history={ledger.history} />}
-      </section>
-      {!showHistory && <div className={styles.body}>
-        <section className={styles.summary} aria-label="รายการสะสม">
-          <div className={styles.summaryHead}>
-            <h3>ยอดสะสม</h3>
-            <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={clearCheckout} />
+              setShowHistory((showing) => !showing)
+            }}
+          >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
+          <h2 ref={heading} tabIndex={-1} id="checkout-heading">คิดเงิน</h2>
+          <div className={styles.windowControls}>
+            <button type="button" className={styles.fullscreenToggle} aria-pressed={!!fullscreen}
+              aria-label={fullscreen ? "คืนขนาดเครื่องคิดเงิน" : "ขยายเครื่องคิดเงินเต็มจอ"}
+              title={fullscreen ? "คืนขนาด" : "ขยายเต็มจอ"} onClick={toggleFullscreen}>
+              <span className={styles.fullscreenIcon} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={styles.close}
+              tabIndex={-1}
+              data-pointer-only=""
+              onClick={(event) => {
+                if (event.detail > 0) {
+                  setFullscreen(null)
+                  if (document.fullscreenElement === surface.current) void document.exitFullscreen().catch(() => {})
+                  setShowHistory(false)
+                  setCustomCashOpen(false)
+                  onClose()
+                }
+              }}
+              aria-label="ปิดเครื่องคิดเงิน"
+            >×</button>
           </div>
-          <div className={styles.summaryMetrics}>
-            <p className={styles.total} aria-live="polite"><span>฿</span> {total}</p>
-            <div className={styles.cashChange} aria-live="polite" data-short={change?.short} hidden={!change}>
-              {change && <><span>{change.short ? "ขาดอีก" : "เงินทอน"}</span><strong>{change.amount}</strong></>}
+        </header>
+        <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
+          {showHistory && <CheckoutHistory history={ledger.history} />}
+        </section>
+        {!showHistory && <div className={styles.body}>
+          <section className={styles.summary} aria-label="รายการสะสม">
+            <div className={styles.summaryHead}>
+              <h3>ยอดสะสม</h3>
+              <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={clearCheckout} />
             </div>
-          </div>
-          <section className={styles.cash} aria-label="จ่ายด้วยแบงค์">
-            <div className={styles.cashHead}>
-              <h4>จ่ายด้วยแบงค์</h4>
-              <div className={styles.cashAmounts}>
-                {canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
-                {cash.method === "custom" && !customCashOpen && /\d/.test(received) && <span>รับ ฿{groupDigits(received)}</span>}
+            <div className={styles.summaryMetrics}>
+              <p className={styles.total} aria-live="polite"><span>฿</span> {total}</p>
+              <div className={styles.cashChange} aria-live="polite" data-short={change?.short} hidden={!change}>
+                {change && <><span>{change.short ? "ขาดอีก" : "เงินทอน"}</span><strong>{change.amount}</strong></>}
               </div>
             </div>
-            <div className={styles.cashNotes}>
-              {cashNotes.map((note) => (
-                <button type="button" key={note} aria-pressed={cash.method === note} onClick={() => {
-                  setCustomCashOpen(false)
-                  updateCash({ ...cash, method: note })
-                  focusCalculator()
-                }}>{groupDigits(note)}</button>
-              ))}
-              <button type="button" aria-pressed={cash.method === "custom"} aria-controls="checkout-custom-cash"
-                aria-expanded={customCashOpen} onClick={() => {
-                  flushSync(() => {
-                    updateCash({ ...cash, method: "custom" })
-                    setCustomCashOpen(true)
-                  })
-                  cashInput.current?.focus()
-                }}>ใส่เอง</button>
+            <section className={styles.cash} aria-label="จ่ายด้วยแบงค์">
+              <div className={styles.cashHead}>
+                <h4>จ่ายด้วยแบงค์</h4>
+                <div className={styles.cashAmounts}>
+                  {canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
+                  {cash.method === "custom" && !customCashOpen && /\d/.test(received) && <span>รับ ฿{groupDigits(received)}</span>}
+                </div>
+              </div>
+              <div className={styles.cashNotes}>
+                {cashNotes.map((note) => (
+                  <button type="button" key={note} aria-pressed={cash.method === note} onClick={() => {
+                    setCustomCashOpen(false)
+                    updateCash({ ...cash, method: note })
+                    focusCalculator()
+                  }}>{groupDigits(note)}</button>
+                ))}
+                <button type="button" aria-pressed={cash.method === "custom"} aria-controls="checkout-custom-cash"
+                  aria-expanded={customCashOpen} onClick={() => {
+                    flushSync(() => {
+                      updateCash({ ...cash, method: "custom" })
+                      setCustomCashOpen(true)
+                    })
+                    cashInput.current?.focus()
+                  }}>ใส่เอง</button>
+              </div>
+              <form id="checkout-custom-cash" className={styles.customCash} hidden={!customCashOpen} onSubmit={(event) => {
+                event.preventDefault()
+                setCustomCashOpen(false)
+                focusCalculator()
+              }}>
+                <input ref={cashInput} type="text" inputMode="decimal" aria-label="เงินที่รับ" placeholder="เงินที่รับ"
+                  autoComplete="off" value={cash.custom} onChange={(event) => {
+                    const value = event.target.value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50)).replace(/[,\s]/g, "")
+                    if (cashAmountPattern.test(value)) updateCash({ method: "custom", custom: value })
+                  }} />
+                <button type="submit">เสร็จ</button>
+              </form>
+            </section>
+            <div className={styles.groupViewport}>
+              <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว" onScroll={(event) => updateGroupFade(event.currentTarget)}>
+                {displayedGroups.map((amount, position) => {
+                  const index = mobile ? groups.length - position - 1 : position
+                  return (
+                    <li key={index}>
+                      <span>รายการที่ {index + 1}</span>
+                      <strong>{amount}</strong>
+                      <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
+                        focusCalculator()
+                        dispatch({ removeGroup: index })
+                      }}>×</button>
+                    </li>
+                  )
+                })}
+              </ol>
+              {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
             </div>
-            <form id="checkout-custom-cash" className={styles.customCash} hidden={!customCashOpen} onSubmit={(event) => {
-              event.preventDefault()
-              setCustomCashOpen(false)
-              focusCalculator()
-            }}>
-              <input ref={cashInput} type="text" inputMode="decimal" aria-label="เงินที่รับ" placeholder="เงินที่รับ"
-                autoComplete="off" value={cash.custom} onChange={(event) => {
-                  const value = event.target.value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50)).replace(/[,\s]/g, "")
-                  if (cashAmountPattern.test(value)) updateCash({ method: "custom", custom: value })
-                }} />
-              <button type="submit">เสร็จ</button>
-            </form>
           </section>
-          <div className={styles.groupViewport}>
-            <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว" onScroll={(event) => updateGroupFade(event.currentTarget)}>
-              {displayedGroups.map((amount, position) => {
-                const index = mobile ? groups.length - position - 1 : position
-                return (
-                  <li key={index}>
-                    <span>รายการที่ {index + 1}</span>
-                    <strong>{amount}</strong>
-                    <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
-                      focusCalculator()
-                      dispatch({ removeGroup: index })
-                    }}>×</button>
-                  </li>
-                )
-              })}
-            </ol>
-            {groups.length === 0 && <p className={styles.empty}>ยังไม่มีรายการสะสม</p>}
-          </div>
-        </section>
-        <section ref={calculator} className={styles.calculator} aria-label="เครื่องคิดเลข">
-          <div className={styles.display}>
-            <div ref={expressionLine} className={styles.expression}>{expression || "ชุดปัจจุบัน"}</div>
-            <output ref={resultLine} className={styles.result} data-error={!!error}>{error || result}</output>
-          </div>
-          <div className={styles.keys}>
-            {keys.map(([key, label, name]) => (
-              <button type="button" key={key} aria-label={name} onClick={() => pressKey(key)}>{label}</button>
-            ))}
-          </div>
-          <div className={styles.actions}>
-            <button type="button" className={styles.finish} disabled={(!amounts && !pending) || saving || alreadyClosed} onClick={closeout}>
-              {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : pending && !lockedDraft ? "ลองปิดยอดเดิม" : "ปิดยอด"}
-            </button>
-            <button type="button" className={styles.add} disabled={!canAdd || lockedDraft} onClick={addGroup}
-              title="กด Enter สองครั้งเพื่อรวมยอด">รวม</button>
-          </div>
-          {saveError && <p className={styles.saveError} role="status">{saveError}</p>}
-        </section>
-      </div>}
+          <section ref={calculator} className={styles.calculator} aria-label="เครื่องคิดเลข">
+            <div className={styles.display}>
+              <div ref={expressionLine} className={styles.expression}>{expression || "ชุดปัจจุบัน"}</div>
+              <output ref={resultLine} className={styles.result} data-error={!!error}>{error || result}</output>
+            </div>
+            <div className={styles.keys}>
+              {keys.map(([key, label, name]) => (
+                <button type="button" key={key} aria-label={name} onClick={() => pressKey(key)}>{label}</button>
+              ))}
+            </div>
+            <div className={styles.actions}>
+              <button type="button" className={styles.finish} disabled={(!amounts && !pending) || saving || alreadyClosed} onClick={closeout}>
+                {saving ? "กำลังบันทึก…" : alreadyClosed ? "ปิดยอดแล้ว" : pending && !lockedDraft ? "ลองปิดยอดเดิม" : "ปิดยอด"}
+              </button>
+              <button type="button" className={styles.add} disabled={!canAdd || lockedDraft} onClick={addGroup}
+                title="กด Enter สองครั้งเพื่อรวมยอด">รวม</button>
+            </div>
+            {saveError && <p className={styles.saveError} role="status">{saveError}</p>}
+          </section>
+        </div>}
+      </div>
     </dialog>
   )
 }
