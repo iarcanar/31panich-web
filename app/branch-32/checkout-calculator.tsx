@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { checkoutCloseoutApi, checkoutGroupLimit, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
-import { checkoutDisplay, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
+import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
@@ -13,6 +14,22 @@ const keys: ReadonlyArray<[CheckoutKey, string, string?]> = [
   ["1", "1"], ["2", "2"], ["3", "3"], ["+", "+", "บวก"],
   ["backspace", "⌫", "ลบตัวเลขหลักสุดท้าย"], ["0", "0"], [".", ".", "จุดทศนิยม"], ["=", "=", "เท่ากับ"],
 ]
+
+const cashNotes = ["1000", "500", "100"] as const
+type CashPayment = { method: "" | typeof cashNotes[number] | "custom"; custom: string }
+const emptyCash: CashPayment = { method: "", custom: "" }
+const cashAmountPattern = /^\d{0,16}(?:\.\d{0,2})?$/
+
+function readCash(key: string): CashPayment {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as CashPayment | null
+    if (saved && (saved.method === "" || saved.method === "custom" || cashNotes.includes(saved.method)) &&
+        typeof saved.custom === "string" && cashAmountPattern.test(saved.custom)) return saved
+  } catch {
+    // The cash controls can still be used without browser storage.
+  }
+  return emptyCash
+}
 
 type CloseoutLedger = {
   attempt: { id: string; snapshot: string } | null
@@ -51,11 +68,15 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const list = useRef<HTMLOListElement>(null)
   const expressionLine = useRef<HTMLDivElement>(null)
   const resultLine = useRef<HTMLOutputElement>(null)
+  const cashInput = useRef<HTMLInputElement>(null)
   const [state, dispatch] = useReducer(reduceCheckout, storageKey, readSavedCheckout)
   const savedState = useRef(state)
   const ledgerKey = storageKey + ":closeouts"
   const [ledger, setLedger] = useState(() => readLedger(ledgerKey))
   const ledgerRef = useRef(ledger)
+  const cashKey = storageKey + ":cash"
+  const [cash, setCash] = useState(() => readCash(cashKey))
+  const [customCashOpen, setCustomCashOpen] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState("")
@@ -63,6 +84,9 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const { result, expression, canAdd, error, groups, total } = useMemo(() => checkoutDisplay(state), [state])
   const amounts = useMemo(() => closeoutAmounts(state), [state])
   const snapshot = useMemo(() => amounts ? JSON.stringify(amounts) : "", [amounts])
+  const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
+  const received = cash.method === "custom" ? cash.custom : cash.method
+  const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
   const alreadyClosed = ledger.attempt?.snapshot === snapshot &&
     ledger.history.some((row) => row.id === ledger.attempt?.id)
 
@@ -105,7 +129,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
 
   const onCalculatorKey = useEffectEvent((event: KeyboardEvent) => {
     if (!dialog.current?.open) return
-    if (showHistory || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
+    if (showHistory || event.target === cashInput.current || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
       enterArmed.current = false
       return
     }
@@ -148,11 +172,28 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     heading.current?.focus({ preventScroll: true })
   }
 
-  function pressKey(key: CheckoutKey) {
+  function updateCash(next: CashPayment) {
+    setCash(next)
+    try {
+      window.localStorage.setItem(cashKey, JSON.stringify(next))
+    } catch {
+      // Keep the active payment amount in memory.
+    }
+  }
+
+  function clearCheckout() {
     focusCalculator()
+    setCustomCashOpen(false)
+    updateCash(emptyCash)
+    dispatch("clear-all")
+  }
+
+  function pressKey(key: CheckoutKey) {
     if (alreadyClosed && /^[0-9.]$/.test(key)) {
       updateLedger({ ...ledgerRef.current, attempt: null })
-      dispatch("clear-all")
+      clearCheckout()
+    } else {
+      focusCalculator()
     }
     dispatch(key)
   }
@@ -210,6 +251,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           onClick={() => {
             enterArmed.current = false
             if (showHistory) focusCalculator()
+            setCustomCashOpen(false)
             setShowHistory((showing) => !showing)
           }}
         >{showHistory ? "กลับไปคิดเงิน" : "ประวัติ"}</button>
@@ -221,6 +263,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           onClick={(event) => {
             if (event.detail > 0) {
               setShowHistory(false)
+              setCustomCashOpen(false)
               onClose()
             }
           }}
@@ -245,12 +288,48 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
         <section className={styles.summary} aria-label="รายการสะสม">
           <div className={styles.summaryHead}>
             <h3>ยอดสะสม</h3>
-            <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={() => {
-              focusCalculator()
-              dispatch("clear-all")
-            }} />
+            <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={clearCheckout} />
           </div>
           <p className={styles.total} aria-live="polite"><span>฿</span> {total}</p>
+          <section className={styles.cash} aria-label="จ่ายด้วยแบงค์">
+            <div className={styles.cashHead}>
+              <h4>จ่ายด้วยแบงค์</h4>
+              {canAdd && due !== null && <span>ยอดจ่าย ฿{groupDigits(due)}</span>}
+            </div>
+            <div className={styles.cashNotes}>
+              {cashNotes.map((note) => (
+                <button type="button" key={note} aria-pressed={cash.method === note} onClick={() => {
+                  setCustomCashOpen(false)
+                  updateCash({ ...cash, method: note })
+                  focusCalculator()
+                }}>{groupDigits(note)}</button>
+              ))}
+              <button type="button" aria-pressed={cash.method === "custom"} aria-controls="checkout-custom-cash"
+                aria-expanded={customCashOpen} onClick={() => {
+                  flushSync(() => {
+                    updateCash({ ...cash, method: "custom" })
+                    setCustomCashOpen(true)
+                  })
+                  cashInput.current?.focus()
+                }}>ใส่เอง</button>
+            </div>
+            <form id="checkout-custom-cash" className={styles.customCash} hidden={!customCashOpen} onSubmit={(event) => {
+              event.preventDefault()
+              setCustomCashOpen(false)
+              focusCalculator()
+            }}>
+              <input ref={cashInput} type="text" inputMode="decimal" aria-label="เงินที่รับ" placeholder="เงินที่รับ"
+                autoComplete="off" value={cash.custom} onChange={(event) => {
+                  const value = event.target.value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50)).replace(/[,\s]/g, "")
+                  if (cashAmountPattern.test(value)) updateCash({ method: "custom", custom: value })
+                }} />
+              <button type="submit">เสร็จ</button>
+            </form>
+            <p className={styles.cashChange} aria-live="polite" data-short={change?.short} hidden={!change}>
+              {cash.method === "custom" && !customCashOpen && received && <span>รับ ฿{groupDigits(received)}</span>}
+              {change && <strong>{change.short ? "ขาดอีก" : "เงินทอน"} {change.amount} บาท</strong>}
+            </p>
+          </section>
           <ol ref={list} className={styles.groups} aria-label="รายการที่รวมแล้ว">
             {groups.map((amount, index) => (
               <li key={index}>

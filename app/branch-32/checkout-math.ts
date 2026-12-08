@@ -174,6 +174,11 @@ export function checkoutTotal(amounts: readonly string[]) {
   return amounts.reduce((sum, amount) => sum.plus(amount), Decimal(0)).toFixed(2)
 }
 
+export function checkoutChange(total: string, received: string) {
+  const difference = decimal(received).minus(total)
+  return { amount: groupDigits(difference.abs().toFixed(2)), short: difference.lt(0) }
+}
+
 export function closeoutAmounts(state: CheckoutState) {
   const { working, groups } = state
   if (working.error || working.phase === "operator") return null
