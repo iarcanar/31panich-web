@@ -241,6 +241,40 @@
 }
 .saleUnit legend { padding-inline: .3rem; color: var(--muted); font-size: .94rem; }
 .saleUnit .outline { justify-self: start; }
+.infoZone, .stockZone, .purchaseZone, .photoZone {
+  padding: .75rem;
+  border: 1px solid var(--zone-line);
+  border-radius: .55rem;
+  background: var(--zone-surface);
+}
+.infoZone {
+  --zone-line: #3b455a;
+  --zone-surface: #222738;
+}
+.stockZone, .stockSummary {
+  --zone-line: #3a5551;
+  --zone-surface: #202e2d;
+}
+.stockSummary {
+  border-color: var(--zone-line);
+  background: var(--zone-surface);
+}
+.purchaseZone {
+  --zone-line: #554838;
+  --zone-surface: #2d2823;
+}
+.photoZone {
+  --zone-line: #454555;
+  --zone-surface: #242431;
+}
+:is(.saleUnit, .unitRow, .priceRow) {
+  border-color: #40536a;
+  background: #242d3e;
+}
+:is(.saleUnit, .unitRow, .priceRow)[data-sale-alternate="true"] {
+  border-color: #554668;
+  background: #30283b;
+}
 .photoBlock { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .7rem; overflow-wrap: anywhere; }
 .photoBlock > div { min-width: 0; }
 .preview { width: 6.25rem; height: 6.25rem; object-fit: contain; background: var(--inset); border: 1px solid var(--line); border-radius: .45rem; }

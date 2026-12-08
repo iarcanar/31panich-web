@@ -254,7 +254,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
   const productName = template ? "" : name.trim()
   const previewCode = units ? units.sales.find(({ barcode }) => barcode)?.barcode : scanned
   const stockFields = units && <>
-    <div className={s.unitSection}>
+    <div className={s.unitSection + " " + s.stockZone}>
       <h3>หน่วยสต็อก</h3>
       <div className={s.fields}>
         <label>วิธีนับ
@@ -266,7 +266,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
           onChange={(event) => setUnits({ ...units, stockUnit: event.target.value })} /></label>
       </div>
     </div>
-    <div className={s.unitSection}>
+    <div className={s.unitSection + " " + s.purchaseZone}>
       <h3>หน่วยซื้อ</h3>
       <MeasureFields measure={units.purchase} stockUnit={units.stockUnit} stockKind={units.stockKind}
         onChange={(purchase) => setUnits({ ...units, purchase })} />
@@ -316,7 +316,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
         } else void save(event)
       }}>
         <fieldset className={s.editor} disabled={saving || checking}>
-          {showDetails && <div className={s.fields}>
+          {showDetails && <div className={s.fields + " " + s.infoZone}>
             <label>{template ? "ชื่อหมวดสินค้า" : "ชื่อสินค้า"}<input required maxLength={template ? 60 : 160}
               aria-invalid={sameName || undefined} aria-describedby={sameName ? inputId + "-name-error" : undefined}
               placeholder={template ? undefined : "เช่น น็อตสแตนเลส M6"} value={name} onChange={(event) => setName(event.target.value)} /></label>
@@ -330,7 +330,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
           </div>}
           {showDetails && units && (
             <>
-              {wizard ? <details className={s.advanced}>
+              {wizard ? <details className={s.advanced + " " + s.stockSummary}>
                 <summary>หน่วยซื้อและวิธีนับสต็อก <small>{units.purchase.unit} · {units.stockUnit}</small></summary>
                 {stockFields}
               </details> : stockFields}
@@ -347,11 +347,12 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
                 {barcodePicker}
                 {units.sales.map((sale, index) => {
                   if (wizard && index > 0) return <button type="button" className={s.unitRow} key={index}
+                    data-sale-alternate={index % 2 === 1}
                     onClick={() => { setError(""); setUnitEdit({ index, unit: sale }) }}>
                     <span>{sale.unit} <small>{sale.quantity} {units.stockUnit}</small></span><span>แก้ไข</span>
                   </button>
                   const update = (fields: Partial<CatalogUnit>) => updateSale(index, fields)
-                  return <fieldset className={s.saleUnit} key={index}>
+                  return <fieldset className={s.saleUnit} key={index} data-sale-alternate={index % 2 === 1}>
                     <legend>{wizard ? "หน่วยขายหลัก" : "หน่วยขาย " + (index + 1)}</legend>
                     <MeasureFields measure={sale} stockUnit={units.stockUnit} stockKind={units.stockKind} onChange={update} />
                     {!template && <div className={s.fields}>
@@ -365,7 +366,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
               </div>
             </>
           )}
-          {wizard && unitEdit && units && <div className={s.unitSection}>
+          {wizard && unitEdit && units && <div className={s.unitSection + " " + s.saleUnit} data-sale-alternate={unitEdit.index % 2 === 1}>
             <MeasureFields measure={unitEdit.unit} stockUnit={units.stockUnit} stockKind={units.stockKind}
               onChange={(measure) => setUnitEdit({ ...unitEdit, unit: { ...unitEdit.unit, ...measure } })} />
             <BarcodeField sale={unitEdit.unit} collapse={!!product && unitEdit.index < units.sales.length}
@@ -379,13 +380,14 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
           {wizard && step === "prices" && units && (
             <div className={s.priceList}>
               {units.sales.map((sale, index) => ({ sale, index })).sort((a, b) => Number(b.sale.quantity) - Number(a.sale.quantity))
-                .map(({ sale, index }) => <div key={index} className={s.priceRow}>
+                .map(({ sale, index }) => <div key={index} className={s.priceRow} data-sale-alternate={index % 2 === 1}>
                   <div><strong>{sale.unit}</strong><small>{sale.quantity} {units.stockUnit} ต่อหน่วย</small></div>
                   <NumberField label={"ราคา" + sale.unit + " (บาท)"} value={sale.price} onChange={(price) => updateSale(index, { price })} />
                 </div>)}
             </div>
           )}
-          {showPhoto && <section className={wizard ? s.photoStep : s.unitSection} id={product ? "catalog-product-photo" : undefined} aria-label="แนบรูปสินค้า">
+          {showPhoto && <section className={(wizard ? s.photoStep : s.unitSection) + " " + s.photoZone}
+            id={product ? "catalog-product-photo" : undefined} aria-label="แนบรูปสินค้า">
             {!wizard && <div className={s.panelHead}><h3>รูปสินค้า</h3><small className={s.muted}>ไม่บังคับ</small></div>}
             {wizard && source?.photo && !photo && <figure className={s.referencePhoto}>
               <img src={branchPhotoUrl(catalogPhotoEndpoint, source.id, source.photo.imageId)} className={s.preview} alt="" />
