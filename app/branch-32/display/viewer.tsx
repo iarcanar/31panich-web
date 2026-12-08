@@ -8,6 +8,7 @@ import {
 } from "@/lib/branch-32-mirror-types"
 import { MirrorRequestError, mirrorDescription, mirrorRequest, waitForMirror } from "../mirror-client"
 import styles from "../checkout-mirror.module.css"
+import brandMark from "../brand-mark.webp"
 import paymentQr from "./payment-qr.webp"
 
 const statusText = {
@@ -23,6 +24,15 @@ const statusText = {
 const pairingKey = "branch32.display:pairing"
 const modeKey = "branch32.display:large"
 type Credentials = { id: string; viewer: string; code?: string }
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null
+  webkitExitFullscreen?: () => void | Promise<void>
+}
+type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void | Promise<void> }
+
+function getFullscreenElement(doc: FullscreenDocument) {
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement
+}
 
 function moneyDigits(amount: string | null | undefined) {
   return { "--digits": amount?.length ?? 1 } as CSSProperties
@@ -281,21 +291,29 @@ export default function CheckoutDisplayViewer() {
   }, [])
 
   useEffect(() => {
-    function sync() { setFull(!!screen.current && document.fullscreenElement === screen.current) }
+    function sync() { setFull(!!screen.current && getFullscreenElement(document) === screen.current) }
     document.addEventListener("fullscreenchange", sync)
-    return () => document.removeEventListener("fullscreenchange", sync)
+    document.addEventListener("webkitfullscreenchange", sync)
+    return () => {
+      document.removeEventListener("fullscreenchange", sync)
+      document.removeEventListener("webkitfullscreenchange", sync)
+    }
   }, [])
 
   async function toggleFullscreen() {
-    const element = screen.current
+    const element: FullscreenElement | null = screen.current
     if (!element) return
+    const doc: FullscreenDocument = document
+    const leaving = getFullscreenElement(doc) === element
     setFullMessage("")
     try {
-      if (document.fullscreenElement === element) await document.exitFullscreen()
-      else if (element.requestFullscreen) await element.requestFullscreen()
+      if (leaving && doc.fullscreenElement === element && doc.exitFullscreen) await doc.exitFullscreen()
+      else if (leaving && doc.webkitExitFullscreen) await doc.webkitExitFullscreen()
+      else if (!leaving && element.requestFullscreen) await element.requestFullscreen()
+      else if (!leaving && element.webkitRequestFullscreen) await element.webkitRequestFullscreen()
       else setFullMessage("เบราว์เซอร์นี้ยังเปิดโหมดเต็มจอไม่ได้")
     } catch {
-      setFullMessage("เปิดโหมดเต็มจอไม่ได้ในเบราว์เซอร์นี้")
+      setFullMessage(leaving ? "ออกจากเต็มจอไม่ได้ในเบราว์เซอร์นี้" : "เปิดโหมดเต็มจอไม่ได้ในเบราว์เซอร์นี้")
     }
   }
 
@@ -310,16 +328,20 @@ export default function CheckoutDisplayViewer() {
   const [whole, fraction = ""] = view?.received?.split(".") ?? []
   const received = whole === undefined ? null : `${whole || "0"}.${fraction.padEnd(2, "0")}`
   const difference = view?.shortfall ?? view?.change
+  const fullscreenLabel = full ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"
 
   return (
-    <main ref={screen} className={styles.viewer}>
+    <main ref={screen} className={styles.viewer} data-fullscreen={full}>
       <header className={styles.viewerHeader}>
-        <h1>คิดเงิน</h1>
+        <div className={styles.viewerIdentity}>
+          <Image src={brandMark} alt="ร้านสามสอง" width={32} height={32} unoptimized />
+          <h1>ยอดเงิน</h1>
+        </div>
         <p role="status" data-live={status === "live"}>{error || statusText[status]}</p>
         <div className={styles.viewerControls}>
           <button type="button" className={styles.viewerMode} aria-pressed={large} onClick={toggleLarge}>ตัวเลขใหญ่</button>
           <button type="button" className={styles.viewerFullscreen} aria-pressed={full}
-            aria-label={full ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} onClick={toggleFullscreen}>
+            aria-label={fullscreenLabel} title={fullscreenLabel} onClick={toggleFullscreen}>
             <span aria-hidden="true" />
           </button>
         </div>
