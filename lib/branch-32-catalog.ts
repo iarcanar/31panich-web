@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { redis } from "@/lib/blob-store"
 import { ReceiptError } from "./branch-32"
 import {
-  catalogPageSize, defaultCatalogCategories, maxCatalogSalesUnits, normalizeCatalogBarcode,
+  catalogPageSize, defaultCatalogCategories, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName,
   stockKinds, validCatalogBarcode, validCatalogPrice, validCatalogQuantity,
   type CatalogCategory, type CatalogPage, type CatalogProduct, type CatalogUnits, type StockKind,
 } from "./branch-32-catalog-types"
@@ -143,6 +143,26 @@ export async function findCatalogProduct(barcode: string) {
   return local.products.get(local.codes.get(key) ?? "") ?? null
 }
 
+const catalogNameCheck = `
+local function name_exists(key, wanted)
+  for _, raw in ipairs(redis.call('HVALS', key)) do
+    local name = cjson.decode(raw).name
+    name = string.lower(name:gsub('^%s+', ''):gsub('%s+$', ''):gsub('%s+', ' '))
+    if name == wanted then return true end
+  end
+  return false
+end
+`
+
+export async function catalogNameInUse(name: string) {
+  requireStore()
+  const normalized = normalizeCatalogName(name)
+  if (!redis) return [...local.products.values()].some((product) => normalizeCatalogName(product.name) === normalized)
+  return (await redis.eval<[string], number>(catalogNameCheck + `
+return name_exists(KEYS[1], ARGV[1]) and 1 or 0
+`, [productKey], [normalized])) === 1
+}
+
 export async function listCatalogProducts(offset: number): Promise<CatalogPage> {
   requireStore()
   let products: CatalogProduct[]
@@ -161,11 +181,12 @@ export async function listCatalogProducts(offset: number): Promise<CatalogPage> 
   }
 }
 
-const writeProduct = `
+const writeProduct = catalogNameCheck + `
 local id = ARGV[1]
 local prior = redis.call('HGET', KEYS[1], id)
 local old = prior and cjson.decode(prior) or nil
 if (old and old.revision or '') ~= ARGV[2] then return 0 end
+if ARGV[6] ~= '' and name_exists(KEYS[1], ARGV[6]) then return -2 end
 local codes = cjson.decode(ARGV[4])
 for _, code in ipairs(codes) do
   local owner = redis.call('HGET', KEYS[2], code)
@@ -192,8 +213,12 @@ function barcodeConflict() {
   throw new ReceiptError(409, "บาร์โค้ดนี้มีสินค้าใช้อยู่แล้ว กรุณาตรวจด้วยช่องค้นหาด้านบน")
 }
 
+function nameConflict() {
+  throw new ReceiptError(409, "ชื่อนี้มีในทะเบียนแล้ว กรุณาแก้ชื่อในขั้นข้อมูลสินค้า")
+}
+
 export async function saveCatalogProduct(
-  entry: Omit<CatalogProduct, "code" | "revision" | "updatedAt">, expected: string | null,
+  entry: Omit<CatalogProduct, "code" | "revision" | "updatedAt">, expected: string | null, uniqueName = false,
 ) {
   requireStore()
   const prior = await readCatalogProduct(entry.id)
@@ -202,15 +227,18 @@ export async function saveCatalogProduct(
   const barcodes = product.units.sales.flatMap((sale) => sale.barcode ? [barcodeKey(sale.barcode)] : [])
   if (barcodes.includes(code)) invalid("กรุณาใช้ช่องบาร์โค้ดสำหรับรหัสบนสินค้า ระบบจะออกรหัส C1 ให้อัตโนมัติ")
   const codes = [code, ...barcodes]
+  const checkedName = uniqueName && expected === null ? normalizeCatalogName(product.name) : ""
   if (redis) {
     const result = await redis.eval<(string | number)[], number>(writeProduct, [productKey, codeKey, orderKey], [
-      product.id, expected ?? "", JSON.stringify(product), JSON.stringify(codes), Date.parse(product.updatedAt),
+      product.id, expected ?? "", JSON.stringify(product), JSON.stringify(codes), Date.parse(product.updatedAt), checkedName,
     ])
     if (result === -1) barcodeConflict()
+    if (result === -2) nameConflict()
     if (result !== 1) productConflict()
   } else {
     const current = local.products.get(product.id)
     if ((current?.revision ?? null) !== expected) productConflict()
+    if (checkedName && [...local.products.values()].some(({ name }) => normalizeCatalogName(name) === checkedName)) nameConflict()
     if (codes.some((key) => local.codes.has(key) && local.codes.get(key) !== product.id)) barcodeConflict()
     for (const sale of current?.units.sales ?? []) {
       if (sale.barcode) local.codes.delete(barcodeKey(sale.barcode))

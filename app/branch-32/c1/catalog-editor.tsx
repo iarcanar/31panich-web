@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import {
-  maxCatalogBarcodeLength, maxCatalogSalesUnits, normalizeCatalogBarcode, stockKinds, validCatalogBarcode, validCatalogPrice,
+  maxCatalogBarcodeLength, maxCatalogSalesUnits, normalizeCatalogBarcode, normalizeCatalogName, stockKinds, validCatalogBarcode, validCatalogPrice,
   validCatalogQuantity, type CatalogCategory, type CatalogMeasure, type CatalogProduct, type CatalogUnit,
   type CatalogUnits, type StockKind,
 } from "@/lib/branch-32-catalog-types"
@@ -12,7 +12,7 @@ import {
 import { catalogError, catalogPhotoEndpoint, catalogRequest } from "./catalog-client"
 import s from "./catalog.module.css"
 
-type ProductDraft = { kind: "product"; id: string; product?: CatalogProduct; barcode?: string }
+type ProductDraft = { kind: "product"; id: string; product?: CatalogProduct; barcode?: string; source?: CatalogProduct }
 type TemplateDraft = { kind: "category"; category: CatalogCategory }
 const blankSale: CatalogUnit = { unit: "", quantity: "1", price: "", barcode: "" }
 
@@ -34,19 +34,37 @@ function MeasureFields({ measure, onChange, stockUnit, stockKind }: {
   </div>
 }
 
-export default function CatalogEditor({ categories, draft, onClose, onSaved, onCategorySaved }: {
+function BarcodeField({ sale, onChange }: { sale: CatalogUnit; onChange: (barcode: string) => void }) {
+  return <label>บาร์โค้ดหรือ QR ของหน่วยนี้
+    <input maxLength={maxCatalogBarcodeLength} value={sale.barcode} autoCapitalize="off" autoComplete="off" spellCheck={false}
+      onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }}
+      onChange={(event) => onChange(event.target.value)} />
+  </label>
+}
+
+export default function CatalogEditor({ categories, draft, wizard, onClose, onCopy, onSaved, onCategorySaved }: {
   categories: CatalogCategory[]
   draft: ProductDraft | TemplateDraft
+  wizard: boolean
   onClose: () => void
+  onCopy: (product: CatalogProduct) => void
   onSaved: (product: CatalogProduct) => void
   onCategorySaved: (category: CatalogCategory) => void
 }) {
   const template = draft.kind === "category" ? draft.category : null
   const product = draft.kind === "product" ? draft.product : undefined
   const scanned = draft.kind === "product" ? draft.barcode : undefined
-  const [name, setName] = useState(template?.name ?? product?.name ?? "")
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? "")
-  const [units, setUnits] = useState<CatalogUnits | null>(template?.units ?? product?.units ?? null)
+  const source = draft.kind === "product" ? draft.source : undefined
+  const [name, setName] = useState(template?.name ?? product?.name ?? source?.name ?? "")
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? source?.categoryId ?? "")
+  const [units, setUnits] = useState<CatalogUnits | null>(() => {
+    if (!source) return template?.units ?? product?.units ?? null
+    return { ...source.units, sales: source.units.sales.map((sale, i) => ({ ...sale, barcode: i === 0 ? scanned ?? "" : "" })) }
+  })
+  const initialUnits = useRef(units)
+  const [step, setStep] = useState<"photo" | "details" | "prices">("photo")
+  const [unitEdit, setUnitEdit] = useState<{ index: number; unit: CatalogUnit } | null>(null)
+  const [checking, setChecking] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoUrl, setPhotoUrl] = useState("")
   const [photoReadError, setPhotoReadError] = useState(false)
@@ -58,6 +76,14 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
   const submitPending = useRef(false)
   const uploaded = useRef<{ file: File; signed: SignedBranchPhoto } | null>(null)
   const inputId = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const editingUnit = wizard && unitEdit !== null
+
+  useEffect(() => {
+    if (!wizard) return
+    window.scrollTo(0, 0)
+    heading.current?.focus({ preventScroll: true })
+  }, [wizard, step, editingUnit])
 
   useEffect(() => {
     setPhotoReadError(false)
@@ -79,7 +105,7 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
   }
 
   function selectCategory(id: string) {
-    if (!product) applyCategory(id)
+    if (!product && !source) applyCategory(id)
     setCategoryId(id)
   }
 
@@ -109,10 +135,72 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
     }
   }
 
-  const ready = !!(name.trim() && units && (template || categoryId) && units.stockUnit.trim() &&
+  const sameName = !!source && normalizeCatalogName(name) === normalizeCatalogName(source.name)
+  const detailsReady = !!(name.trim() && !sameName && units && (template || categoryId) && units.stockUnit.trim() &&
     [units.purchase, ...units.sales].every(({ unit, quantity }) => unit.trim() && validCatalogQuantity(quantity.trim(), units.stockKind)) &&
-    (template || units.sales.every(({ price, barcode }) => validCatalogPrice(price.trim()) &&
-      (!barcode.trim() || validCatalogBarcode(normalizeCatalogBarcode(barcode))))))
+    (template || units.sales.every(({ barcode }) => !barcode.trim() || validCatalogBarcode(normalizeCatalogBarcode(barcode)))))
+  const ready = detailsReady && (template || units!.sales.every(({ price }) => validCatalogPrice(price.trim())))
+
+  function updateSale(index: number, fields: Partial<CatalogUnit>) {
+    setUnits((current) => current && { ...current, sales: current.sales.map((row, i) => i === index ? { ...row, ...fields } : row) })
+  }
+
+  function moveTo(next: typeof step) {
+    setError("")
+    setStep(next)
+    setUnitEdit(null)
+  }
+
+  function goBack() {
+    if (editingUnit || step === "prices") moveTo("details")
+    else if (step === "details") moveTo("photo")
+    else {
+      const changed = name !== (source?.name ?? product?.name ?? "") ||
+        categoryId !== (source?.categoryId ?? product?.categoryId ?? "") || units !== initialUnits.current || photo || removePhoto
+      if (!changed || window.confirm("ออกจากหน้านี้และทิ้งข้อมูลที่ยังไม่ได้บันทึกหรือไม่")) onClose()
+    }
+  }
+
+  async function checkSales(sales: CatalogUnit[], indices: number[]) {
+    const unitNames = sales.map(({ unit }) => unit.trim().toLowerCase())
+    if (new Set(unitNames).size !== sales.length) throw Error("ชื่อหน่วยขายซ้ำกัน กรุณาตั้งชื่อให้แยกได้")
+    const barcodes = sales.map(({ barcode }) => normalizeCatalogBarcode(barcode))
+    const keys = barcodes.filter(Boolean).map((code) => /^\d{12}$/.test(code) ? "0" + code : code)
+    if (new Set(keys).size !== keys.length) throw Error("บาร์โค้ดเดียวกันใช้ได้กับหน่วยขายเดียว กรุณาใช้รหัสใหม่")
+    await Promise.all(indices.map(async (index) => {
+      const barcode = barcodes[index]
+      if (!barcode || barcode === scanned) return
+      const { product: found } = await catalogRequest<{ product: CatalogProduct | null }>("?" + new URLSearchParams({ barcode }))
+      if (found && found.id !== product?.id) throw Error("รหัสของหน่วย “" + sales[index].unit + "” ใช้กับสินค้า “" + found.name + "” แล้ว")
+    }))
+  }
+
+  async function advance() {
+    if (preparing || submitPending.current) return
+    if (step === "photo") { moveTo("details"); return }
+    if (!units) return
+    const sales = [...units.sales]
+    if (unitEdit) sales[unitEdit.index] = unitEdit.unit
+    submitPending.current = true
+    setChecking(true)
+    setError("")
+    try {
+      if (source && !unitEdit) {
+        const { nameInUse } = await catalogRequest<{ nameInUse: boolean }>("?" + new URLSearchParams({ name }))
+        if (nameInUse) throw Error("ชื่อนี้มีในทะเบียนแล้ว กรุณาแก้ชื่อก่อนกดต่อ")
+      }
+      await checkSales(sales, unitEdit ? [unitEdit.index] : sales.map((_, i) => i))
+      if (unitEdit) {
+        setUnits({ ...units, sales })
+        setUnitEdit(null)
+      } else moveTo("prices")
+    } catch (error) {
+      setError(catalogError(error))
+    } finally {
+      submitPending.current = false
+      setChecking(false)
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -133,6 +221,7 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
       }
       const { product: saved } = await catalogRequest<{ product: CatalogProduct }>("", "POST", {
         id: draft.id, revision: product?.revision ?? null, name, categoryId, units,
+        uniqueName: !!source,
         photo: photo ? uploaded.current?.signed : removePhoto ? null : undefined,
       })
       onSaved(saved)
@@ -145,19 +234,71 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
   }
 
   const scannedIndex = units?.sales.findIndex(({ barcode }) => barcode === scanned) ?? -1
-  return (
-    <section className={s.panel} aria-labelledby="catalog-form">
-      <div className={s.panelHead}>
-        <h2 id="catalog-form">{template ? "แก้ไขแม่แบบประเภทสินค้า" : product ? "แก้ไขสินค้า" : "สินค้าใหม่"}</h2>
-        <button type="button" className={s.textButton} onClick={onClose} disabled={saving}>กลับไปสแกน</button>
+  const showDetails = !wizard || step === "details" && !editingUnit
+  const showPhoto = !template && (!wizard || step === "photo")
+  const unitReady = !unitEdit || !!(units && unitEdit.unit.unit.trim() &&
+    validCatalogQuantity(unitEdit.unit.quantity.trim(), units.stockKind) &&
+    (!unitEdit.unit.barcode.trim() || validCatalogBarcode(normalizeCatalogBarcode(unitEdit.unit.barcode))))
+  const canAdvance = editingUnit ? unitReady : step === "photo" || detailsReady
+  const title = wizard
+    ? step === "photo" ? "รูปสินค้า" : step === "prices" ? "ราคาขาย" : editingUnit ? "หน่วยขายเพิ่มเติม" : "ข้อมูลสินค้าและหน่วย"
+    : template ? "แก้ไขแม่แบบประเภทสินค้า" : product ? "แก้ไขสินค้า" : "สินค้าใหม่"
+  const stockFields = units && <>
+    <div className={s.unitSection}>
+      <h3>หน่วยสต็อก</h3>
+      <div className={s.fields}>
+        <label>วิธีนับ
+          <select aria-label="วิธีนับ" value={units.stockKind} onChange={(event) => setUnits({ ...units, stockKind: event.target.value as StockKind })}>
+            {Object.entries(stockKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label>หน่วยที่เก็บในสต็อก<input required maxLength={30} value={units.stockUnit}
+          onChange={(event) => setUnits({ ...units, stockUnit: event.target.value })} /></label>
       </div>
-      {product && <p className={s.status}>รหัสสินค้า <code>{product.code}</code></p>}
-      {scanned && <p className={s.status}>บาร์โค้ดใหม่ <code>{scanned}</code></p>}
+    </div>
+    <div className={s.unitSection}>
+      <h3>หน่วยซื้อ</h3>
+      <MeasureFields measure={units.purchase} stockUnit={units.stockUnit} stockKind={units.stockKind}
+        onChange={(purchase) => setUnits({ ...units, purchase })} />
+    </div>
+  </>
+  const barcodePicker = units && scanned && units.sales.length > 1 && (
+    <label>บาร์โค้ดที่สแกนใช้กับหน่วย
+      <select aria-label="บาร์โค้ดที่สแกนใช้กับหน่วย" value={scannedIndex < 0 ? "" : scannedIndex} onChange={(event) => {
+        const selected = Number(event.target.value)
+        setUnits({ ...units, sales: units.sales.map((row, index) => ({
+          ...row, barcode: index === selected ? scanned : row.barcode === scanned ? "" : row.barcode,
+        })) })
+      }}>
+        <option value="" disabled>เลือกหน่วยขาย</option>
+        {units.sales.map((row, index) => <option key={index} value={index} disabled={!!row.barcode && row.barcode !== scanned}>{row.unit || "หน่วย " + (index + 1)}</option>)}
+      </select>
+    </label>
+  )
+
+  return (
+    <section className={wizard ? s.stepPanel : s.panel} aria-labelledby="catalog-form">
+      {wizard && <p className={s.stepLabel}>ขั้นที่ {step === "photo" ? 2 : step === "details" ? 3 : 4} / 4</p>}
+      <div className={s.panelHead}>
+        <h2 id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{title}</h2>
+        {!wizard && <button type="button" className={s.textButton} onClick={onClose} disabled={saving}>กลับไปสแกน</button>}
+      </div>
+      {product && (!wizard || step === "photo") && <div className={s.actions}>
+        <p className={s.status}>รหัสสินค้า <code>{product.code}</code></p>
+        <button type="button" className={s.textButton} onClick={() => onCopy(product)} disabled={preparing || saving}>เพิ่มสินค้าคล้ายกัน</button>
+      </div>}
+      {scanned && !wizard && <p className={s.status}>บาร์โค้ดใหม่ <code>{scanned}</code></p>}
       {template && <p className={s.muted}>ค่าเริ่มต้นนี้ใช้เมื่อเลือกแม่แบบสำหรับสินค้า</p>}
-      <form onSubmit={(event) => void save(event)}>
-        <fieldset className={s.editor} disabled={saving}>
-          <div className={s.fields}>
+      <form className={wizard ? s.stepForm : undefined} onSubmit={(event) => {
+        if (wizard && step !== "prices") {
+          event.preventDefault()
+          if (canAdvance) void advance()
+        } else void save(event)
+      }}>
+        <fieldset className={s.editor} disabled={saving || checking}>
+          {showDetails && <div className={s.fields}>
             <label>{template ? "ชื่อประเภท" : "ชื่อสินค้า"}<input required maxLength={template ? 60 : 160}
+              aria-invalid={sameName || undefined} aria-describedby={sameName ? inputId + "-name-error" : undefined}
               placeholder={template ? undefined : "เช่น น็อตสแตนเลส M6"} value={name} onChange={(event) => setName(event.target.value)} /></label>
             {!template && <label>ประเภทสินค้า
               <select aria-label="ประเภทสินค้า" required value={categoryId} onChange={(event) => selectCategory(event.target.value)}>
@@ -165,55 +306,37 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
                 {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
               </select>
             </label>}
-          </div>
-          {units && (
+            {sameName && <p id={inputId + "-name-error"} className={s.error} role="alert">ชื่อนี้ตรงกับสินค้าต้นแบบ กรุณาแก้ชื่อก่อนกดต่อ</p>}
+          </div>}
+          {showDetails && units && (
             <>
-              <div className={s.unitSection}>
-                <h3>หน่วยสต็อก</h3>
-                <div className={s.fields}>
-                  <label>วิธีนับ
-                    <select aria-label="วิธีนับ" value={units.stockKind} onChange={(event) => setUnits({ ...units, stockKind: event.target.value as StockKind })}>
-                      {Object.entries(stockKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                    </select>
-                  </label>
-                  <label>หน่วยที่เก็บในสต็อก<input required maxLength={30} value={units.stockUnit}
-                    onChange={(event) => setUnits({ ...units, stockUnit: event.target.value })} /></label>
-                </div>
-              </div>
-              <div className={s.unitSection}>
-                <h3>หน่วยซื้อ</h3>
-                <MeasureFields measure={units.purchase} stockUnit={units.stockUnit} stockKind={units.stockKind}
-                  onChange={(purchase) => setUnits({ ...units, purchase })} />
-              </div>
+              {wizard ? <details className={s.advanced}>
+                <summary>หน่วยซื้อและวิธีนับสต็อก <small>{units.purchase.unit} · {units.stockUnit}</small></summary>
+                {stockFields}
+              </details> : stockFields}
               <div className={s.unitSection}>
                 <div className={s.panelHead}>
                   <h3>หน่วยขาย</h3>
                   <button type="button" className={s.textButton} disabled={units.sales.length >= maxCatalogSalesUnits}
-                    onClick={() => setUnits({ ...units, sales: [...units.sales, { ...blankSale }] })}>+ เพิ่มหน่วยขาย</button>
+                    onClick={() => {
+                      setError("")
+                      if (wizard) setUnitEdit({ index: units.sales.length, unit: { ...blankSale } })
+                      else setUnits({ ...units, sales: [...units.sales, { ...blankSale }] })
+                    }}>+ เพิ่มหน่วยขาย</button>
                 </div>
-                {scanned && units.sales.length > 1 && (
-                  <label>บาร์โค้ดที่สแกนใช้กับหน่วย
-                    <select aria-label="บาร์โค้ดที่สแกนใช้กับหน่วย" value={scannedIndex < 0 ? "" : scannedIndex} onChange={(event) => {
-                      const selected = Number(event.target.value)
-                      setUnits({ ...units, sales: units.sales.map((row, index) => ({
-                        ...row, barcode: index === selected ? scanned : row.barcode === scanned ? "" : row.barcode,
-                      })) })
-                    }}>
-                      <option value="" disabled>เลือกหน่วยขาย</option>
-                      {units.sales.map((row, index) => <option key={index} value={index} disabled={!!row.barcode && row.barcode !== scanned}>{row.unit || "หน่วย " + (index + 1)}</option>)}
-                    </select>
-                  </label>
-                )}
+                {barcodePicker}
                 {units.sales.map((sale, index) => {
-                  const update = (fields: Partial<CatalogUnit>) => setUnits({ ...units, sales: units.sales.map((row, i) => i === index ? { ...row, ...fields } : row) })
+                  if (wizard && index > 0) return <button type="button" className={s.unitRow} key={index}
+                    onClick={() => { setError(""); setUnitEdit({ index, unit: sale }) }}>
+                    <span>{sale.unit} <small>{sale.quantity} {units.stockUnit}</small></span><span>แก้ไข</span>
+                  </button>
+                  const update = (fields: Partial<CatalogUnit>) => updateSale(index, fields)
                   return <fieldset className={s.saleUnit} key={index}>
-                    <legend>หน่วยขาย {index + 1}</legend>
+                    <legend>{wizard ? "หน่วยขายหลัก" : "หน่วยขาย " + (index + 1)}</legend>
                     <MeasureFields measure={sale} stockUnit={units.stockUnit} stockKind={units.stockKind} onChange={update} />
                     {!template && <div className={s.fields}>
-                      <NumberField label="ราคาขาย (บาท)" value={sale.price} onChange={(price) => update({ price })} />
-                      <label>บาร์โค้ดหรือ QR ของหน่วยนี้<input maxLength={maxCatalogBarcodeLength} value={sale.barcode} autoCapitalize="off" autoComplete="off" spellCheck={false}
-                        onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }}
-                        onChange={(event) => update({ barcode: event.target.value })} /></label>
+                      {!wizard && <NumberField label="ราคาขาย (บาท)" value={sale.price} onChange={(price) => update({ price })} />}
+                      <BarcodeField sale={sale} onChange={(barcode) => update({ barcode })} />
                     </div>}
                     {units.sales.length > 1 && <button type="button" className={s.textButton}
                       onClick={() => setUnits({ ...units, sales: units.sales.filter((_, i) => i !== index) })}>เอาหน่วยนี้ออก</button>}
@@ -222,8 +345,31 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
               </div>
             </>
           )}
-          {!template && <section className={s.unitSection} aria-labelledby={inputId + "-heading"}>
-            <div className={s.panelHead}><h3 id={inputId + "-heading"}>รูปสินค้า</h3><small className={s.muted}>ไม่บังคับ</small></div>
+          {wizard && unitEdit && units && <div className={s.unitSection}>
+            <MeasureFields measure={unitEdit.unit} stockUnit={units.stockUnit} stockKind={units.stockKind}
+              onChange={(measure) => setUnitEdit({ ...unitEdit, unit: { ...unitEdit.unit, ...measure } })} />
+            <BarcodeField sale={unitEdit.unit} onChange={(barcode) => setUnitEdit({ ...unitEdit, unit: { ...unitEdit.unit, barcode } })} />
+            {unitEdit.index < units.sales.length && <button type="button" className={s.textButton} onClick={() => {
+              setUnits({ ...units, sales: units.sales.filter((_, index) => index !== unitEdit.index) })
+              setUnitEdit(null)
+              setError("")
+            }}>เอาหน่วยนี้ออก</button>}
+          </div>}
+          {wizard && step === "prices" && units && (
+            <div className={s.priceList}>
+              {units.sales.map((sale, index) => ({ sale, index })).sort((a, b) => Number(b.sale.quantity) - Number(a.sale.quantity))
+                .map(({ sale, index }) => <div key={index} className={s.priceRow}>
+                  <div><strong>{sale.unit}</strong><small>{sale.quantity} {units.stockUnit} ต่อหน่วย</small></div>
+                  <NumberField label={"ราคา" + sale.unit + " (บาท)"} value={sale.price} onChange={(price) => updateSale(index, { price })} />
+                </div>)}
+            </div>
+          )}
+          {showPhoto && <section className={wizard ? s.photoStep : s.unitSection} aria-label="แนบรูปสินค้า">
+            {!wizard && <div className={s.panelHead}><h3>รูปสินค้า</h3><small className={s.muted}>ไม่บังคับ</small></div>}
+            {wizard && source?.photo && !photo && <figure className={s.referencePhoto}>
+              <img src={branchPhotoUrl(catalogPhotoEndpoint, source.id, source.photo.imageId)} className={s.preview} alt="" />
+              <figcaption>ภาพอ้างอิงจากสินค้าต้นแบบ</figcaption>
+            </figure>}
             <div className={s.photoBlock}>
               {photoUrl && !photoReadError && <img src={photoUrl} className={s.preview} alt="รูปสินค้าที่แนบ" onError={() => setPhotoReadError(true)} />}
               <div>
@@ -244,12 +390,18 @@ export default function CatalogEditor({ categories, draft, onClose, onSaved, onC
           </section>}
         </fieldset>
         {error && <p className={s.error} role="alert">{error}</p>}
-        <footer className={s.savebar}>
+        {wizard ? <footer className={s.stepActions}>
+          <button type="button" className={s.outline} disabled={saving || checking || preparing} onClick={goBack}>ย้อนกลับ</button>
+          <button type="submit" className={s.primary} disabled={saving || checking || preparing || (step === "prices" ? !ready : !canAdvance)}>
+            {saving ? "กำลังบันทึก…" : checking ? "กำลังตรวจรหัส…" : step === "prices" ? "บันทึกสินค้า"
+              : editingUnit ? "บันทึกหน่วยขาย" : step === "photo" && !photoUrl ? "ข้ามรูป" : "ขั้นต่อไป"}
+          </button>
+        </footer> : <footer className={s.savebar}>
           {!ready && <small className={s.muted}>{template ? "กรอกชื่อและหน่วยให้ครบ" : "กรอกชื่อ ประเภท หน่วย และราคาขายให้ครบ"}</small>}
           <button className={s.primary} type="submit" disabled={!ready || saving || preparing}>
             {saving ? "กำลังบันทึก…" : template ? "บันทึกแม่แบบ" : "บันทึกสินค้า"}
           </button>
-        </footer>
+        </footer>}
       </form>
     </section>
   )

@@ -51,6 +51,10 @@ export const maxCatalogSalesUnits = 8
 export const maxCatalogBarcodeLength = 512
 export const catalogPageSize = 18
 
+export function normalizeCatalogName(value: string) {
+  return value.trim().replace(/[ \t\r\n\f\v]+/g, " ").replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+}
+
 export function normalizeCatalogBarcode(value: string) {
   const code = value.trim()
   return /^C1-[0-9a-f]{12}$/i.test(code) ? code.toUpperCase() : code
