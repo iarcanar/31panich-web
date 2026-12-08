@@ -135,6 +135,9 @@ export default function CatalogDesk() {
           <span>C1</span>
           <h1>เพิ่มข้อมูลสินค้า</h1>
         </div>
+        {!editor && !copySource && <div className={s.actions}>
+          <Link href="/branch-32/c2" prefetch={false} className={s.outline}>ตรวจสต็อก C2</Link>
+        </div>}
         {error && <p className={s.error} role="alert">{error}</p>}
         {!data && <section className={s.panel}>
           {error ? <button type="button" className={s.outline} onClick={() => void load()}>ลองอีกครั้ง</button> : <p role="status">กำลังโหลดข้อมูล…</p>}

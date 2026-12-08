@@ -14,7 +14,7 @@ function sameMeasure(left: CatalogMeasure, right: CatalogMeasure) {
   return left.unit === right.unit && Number(left.quantity) === Number(right.quantity)
 }
 
-export function syncCategoryUnits(current: CatalogUnits, previous: CatalogUnits, next: CatalogUnits): CatalogUnits {
+export function syncCategoryUnits(current: CatalogUnits, previous: CatalogUnits, next: CatalogUnits, baseLocked = false): CatalogUnits {
   if (current.stockKind !== previous.stockKind || current.stockUnit !== previous.stockUnit) return current
 
   const purchaseFollows = sameMeasure(current.purchase, previous.purchase)
@@ -23,7 +23,7 @@ export function syncCategoryUnits(current: CatalogUnits, previous: CatalogUnits,
     return old && next.sales.find((candidate) => candidate.templateId === old.templateId)
   })
   const baseChanged = previous.stockKind !== next.stockKind || previous.stockUnit !== next.stockUnit
-  if (baseChanged && (!purchaseFollows || current.sales.length !== previous.sales.length || replacements.some((sale) => !sale))) return current
+  if (baseChanged && (baseLocked || !purchaseFollows || current.sales.length !== previous.sales.length || replacements.some((sale) => !sale))) return current
 
   const sales = current.sales.map((sale, index) => {
     const replacement = replacements[index]
@@ -60,6 +60,7 @@ local base_changed = old.stockKind ~= template.stockKind or old.stockUnit ~= tem
 local function sync(product)
   local units = product.units
   if units.stockKind ~= old.stockKind or units.stockUnit ~= old.stockUnit then return false end
+  if base_changed and redis.call('HEXISTS', KEYS[3], product.id) == 1 then return false end
   local follows_purchase = equivalent(units.purchase, old.purchase)
   if base_changed and (not follows_purchase or #units.sales ~= #old.sales) then return false end
   local new_sales, names = {}, {}

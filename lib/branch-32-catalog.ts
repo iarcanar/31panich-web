@@ -7,8 +7,10 @@ import {
   type CatalogCategory, type CatalogCategorySave, type CatalogPage, type CatalogProduct, type CatalogUnits, type StockKind,
 } from "./branch-32-catalog-types"
 import { identifyCategoryUnits, syncCategoryUnits, writeCatalogCategory } from "./branch-32-category-sync"
+import { localStockPositions, stockPositionsKey } from "./branch-32-stock-state"
 
-const productKey = "branch-32:{catalog-v1}:products"
+export const catalogProductsKey = "branch-32:{catalog-v1}:products"
+const productKey = catalogProductsKey
 const codeKey = "branch-32:{catalog-v1}:codes"
 const orderKey = "branch-32:{catalog-v1}:recent"
 const categoryKey = "branch-32:{catalog-v1}:categories"
@@ -46,7 +48,7 @@ export function catalogBarcode(value: unknown) {
   return barcode
 }
 
-function barcodeKey(barcode: string) {
+export function barcodeKey(barcode: string) {
   // Many scanners return UPC-A with or without the leading zero of EAN-13.
   return /^\d{12}$/.test(barcode) ? "0" + barcode : barcode
 }
@@ -116,7 +118,7 @@ export async function saveCatalogCategory(category: CatalogCategory, expected: s
   let updatedProducts = 0
   if (redis) {
     const [written, linked, updated] = await redis.eval<string[], [number, number, number]>(
-      writeCatalogCategory, [categoryKey, productKey], [saved.id, expected ?? "", JSON.stringify(saved), JSON.stringify(seed)],
+      writeCatalogCategory, [categoryKey, productKey, stockPositionsKey], [saved.id, expected ?? "", JSON.stringify(saved), JSON.stringify(seed)],
     )
     if (written !== 1) throw new ReceiptError(409, "หมวดนี้ถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุด")
     linkedProducts = linked
@@ -127,7 +129,7 @@ export async function saveCatalogCategory(category: CatalogCategory, expected: s
     for (const product of local.products.values()) {
       if (product.categoryId !== category.id) continue
       linkedProducts++
-      const units = syncCategoryUnits(product.units, previous.units, saved.units)
+      const units = syncCategoryUnits(product.units, previous.units, saved.units, localStockPositions.has(product.id))
       if (units !== product.units) {
         local.products.set(product.id, { ...product, units, revision: saved.revision })
         updatedProducts++
@@ -205,6 +207,10 @@ local id = ARGV[1]
 local prior = redis.call('HGET', KEYS[1], id)
 local old = prior and cjson.decode(prior) or nil
 if (old and old.revision or '') ~= ARGV[2] then return 0 end
+if old and redis.call('HEXISTS', KEYS[5], id) == 1 then
+  local proposed = cjson.decode(ARGV[3]).units
+  if old.units.stockKind ~= proposed.stockKind or old.units.stockUnit ~= proposed.stockUnit then return -4 end
+end
 if ARGV[6] ~= '' and name_exists(KEYS[1], ARGV[6]) then return -2 end
 if ARGV[7] ~= '-' then
   local category = redis.call('HGET', KEYS[4], ARGV[8])
@@ -241,6 +247,10 @@ function nameConflict() {
   throw new ReceiptError(409, "ชื่อนี้มีในทะเบียนแล้ว กรุณาแก้ชื่อในขั้นข้อมูลสินค้า")
 }
 
+function stockUnitConflict() {
+  throw new ReceiptError(409, "สินค้านี้ตั้งยอดสต็อกแล้ว จึงต้องใช้หน่วยและวิธีนับสต็อกเดิม")
+}
+
 export async function saveCatalogProduct(
   entry: Omit<CatalogProduct, "code" | "revision" | "updatedAt">, expected: string | null, uniqueName = false,
   categoryRevision?: string | null,
@@ -254,17 +264,20 @@ export async function saveCatalogProduct(
   const codes = [code, ...barcodes]
   const checkedName = uniqueName && expected === null ? normalizeCatalogName(product.name) : ""
   if (redis) {
-    const result = await redis.eval<(string | number)[], number>(writeProduct, [productKey, codeKey, orderKey, categoryKey], [
+    const result = await redis.eval<(string | number)[], number>(writeProduct, [productKey, codeKey, orderKey, categoryKey, stockPositionsKey], [
       product.id, expected ?? "", JSON.stringify(product), JSON.stringify(codes), Date.parse(product.updatedAt), checkedName,
       categoryRevision === undefined ? "-" : categoryRevision ?? "", product.categoryId,
     ])
     if (result === -1) barcodeConflict()
     if (result === -2) nameConflict()
     if (result === -3) throw new ReceiptError(409, "หมวดสินค้าถูกแก้ไขแล้ว กรุณาเปิดหมวดล่าสุดก่อนบันทึก")
+    if (result === -4) stockUnitConflict()
     if (result !== 1) productConflict()
   } else {
     const current = local.products.get(product.id)
     if ((current?.revision ?? null) !== expected) productConflict()
+    if (current && localStockPositions.has(product.id) &&
+        (current.units.stockKind !== product.units.stockKind || current.units.stockUnit !== product.units.stockUnit)) stockUnitConflict()
     if (categoryRevision !== undefined && (local.categories.get(product.categoryId)?.revision ?? null) !== categoryRevision) {
       throw new ReceiptError(409, "หมวดสินค้าถูกแก้ไขแล้ว กรุณาเปิดหมวดล่าสุดก่อนบันทึก")
     }

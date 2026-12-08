@@ -1,0 +1,23 @@
+.balance {
+  display: block;
+  font-size: clamp(1.45rem, 7vw, 2.2rem);
+  overflow-wrap: anywhere;
+}
+
+.preview, .history {
+  display: grid;
+  gap: .5rem;
+  margin-block: .7rem;
+}
+
+.preview > div, .history li {
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--inset);
+  overflow-wrap: anywhere;
+}
+
+.preview > div:last-child { background: #202e2d; }
+.preview dt, .history small { color: var(--muted); }
+.preview dd { margin-top: .2rem; font-size: 1.1rem; }

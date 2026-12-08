@@ -26,6 +26,7 @@ Single source of truth for how this codebase fits together. **AI sessions: start
 
 ## Subsystems
 
+- [โครงระบบขายหน้าร้าน 32พานิช](./branch-32-pos-foundation.md) — ทะเบียนสินค้า สต็อกตั้งต้น และลำดับงานขาย จัดซื้อ เจ้าหนี้ และสมาชิก
 - [`task-board.md`](./task-board.md) — ระบบใบสั่งงาน `/admin/tasks` (พนักงาน → ทีมทำสื่อ): โครงข้อมูล, สิทธิ์แบนราบ, รูปต้นฉบับ/Cloudinary, **กับดัก 4 ข้อที่ต้องอ่านก่อนแก้**
 
 ## Reference
