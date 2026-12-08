@@ -1,12 +1,14 @@
 "use client"
 
+import Image from "next/image"
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import {
-  isMirrorId, isMirrorSecret, mirrorChannelLabel, mirrorHeartbeatMs, mirrorSessionMs, mirrorStaleMs, readMirrorFrame,
+  isMirrorId, isMirrorSecret, mirrorChannelLabel, mirrorFramesLabel, mirrorHeartbeatMs, mirrorSessionMs, mirrorStaleMs, readMirrorFrame,
   type MirrorViewerSignal, type MirrorView,
 } from "@/lib/branch-32-mirror-types"
 import { MirrorRequestError, mirrorDescription, mirrorRequest, waitForMirror } from "../mirror-client"
 import styles from "../checkout-mirror.module.css"
+import paymentQr from "./payment-qr.webp"
 
 const statusText = {
   start: "สแกน QR จากหน้าเครื่องคิดเงิน",
@@ -21,6 +23,10 @@ const statusText = {
 const pairingKey = "branch32.display:pairing"
 const modeKey = "branch32.display:large"
 type Credentials = { id: string; viewer: string; code?: string }
+
+function moneyDigits(amount: string | null | undefined) {
+  return { "--digits": amount?.length ?? 1 } as CSSProperties
+}
 
 export default function CheckoutDisplayViewer() {
   const screen = useRef<HTMLElement>(null)
@@ -57,6 +63,8 @@ export default function CheckoutDisplayViewer() {
     let dispose: (() => void) | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
     let activeChannel: RTCDataChannel | undefined
+    let refresh: (() => void) | undefined
+    let conceal: (() => void) | undefined
     let left = false
     let revoked = false
 
@@ -75,8 +83,18 @@ export default function CheckoutDisplayViewer() {
       if (link?.code) setStatus("start")
       else void connect()
     }
-    function resetVisibleView() {
-      if (document.hidden) setView(null)
+    function wake() {
+      if (left || revoked || document.hidden) return
+      if (refresh) refresh()
+      else if (retry !== undefined) {
+        clearTimeout(retry)
+        retry = undefined
+        void connect()
+      }
+    }
+    function visibilityChanged() {
+      if (document.hidden) conceal?.()
+      else wake()
     }
 
     async function connect() {
@@ -85,35 +103,66 @@ export default function CheckoutDisplayViewer() {
       // Keep a controller per attempt so a late event from an old peer cannot update the display.
       const controller = new AbortController()
       let peer: RTCPeerConnection | undefined
+      let frames: RTCDataChannel | undefined
       let lastSeen = 0
       let lastReply = 0
       let sequence = 0
+      let shown = 0
+      let graceUntil = 0
+      let lastCheck = performance.now()
       let connectionTimer: ReturnType<typeof setTimeout> | undefined
       const pairingTimer = code ? setTimeout(() => finish(new Error("QR หมดอายุแล้ว สแกน QR ใหม่จากเครื่องคิดเงิน")), mirrorSessionMs) : undefined
       const watchdog = setInterval(() => {
-        const elapsed = lastSeen && performance.now() - lastSeen
-        if (elapsed > mirrorStaleMs) {
-          setView(null)
+        const now = performance.now()
+        const elapsed = lastSeen && now - lastSeen
+        if (elapsed > mirrorStaleMs && shown !== 0) {
+          hide()
           setStatus("interrupted")
         }
-        if (elapsed > 6_000) finish()
+        // The timer can resume before a visibility event after the device wakes.
+        if (elapsed > 6_000 && now - lastCheck > mirrorStaleMs && activeChannel?.readyState === "open") refresh?.()
+        lastCheck = now
+        if (elapsed > 6_000 && now >= graceUntil) finish()
       }, 500)
+
+      function hide() {
+        shown = 0
+        setView(null)
+      }
+
+      function sendControl(data: string) {
+        if (activeChannel?.readyState !== "open") return
+        try { activeChannel.send(data) } catch { finish() }
+      }
 
       const cleanup = () => {
         controller.abort()
         clearTimeout(pairingTimer)
         clearTimeout(connectionTimer)
         clearInterval(watchdog)
+        refresh = undefined
+        conceal = undefined
+        frames?.close()
         activeChannel?.close()
         activeChannel = undefined
         peer?.close()
       }
       dispose = cleanup
+      conceal = hide
+      refresh = () => {
+        if (activeChannel?.readyState === "open") {
+          graceUntil = performance.now() + 2_000
+          sendControl("latest")
+        } else if (!peer && !code) {
+          cleanup()
+          void connect()
+        }
+      }
 
       function finish(issue?: unknown) {
         if (controller.signal.aborted) return
         cleanup()
-        setView(null)
+        hide()
         if (link?.code) {
           if (issue instanceof Error) setError(issue.message)
           setStatus("ended")
@@ -127,7 +176,7 @@ export default function CheckoutDisplayViewer() {
           setStatus("start")
         } else {
           setStatus("interrupted")
-          retry = setTimeout(() => void connect(), lastSeen ? 900 : 4_000)
+          retry = setTimeout(() => { retry = undefined; void connect() }, lastSeen ? 300 : 3_000)
         }
       }
 
@@ -143,12 +192,50 @@ export default function CheckoutDisplayViewer() {
         connectionTimer = setTimeout(() => finish(new Error("เชื่อมจอไม่ได้ ตรวจว่าใช้ Wi‑Fi เดียวกัน")), 18_000)
         const connection = new RTCPeerConnection({ iceServers: [] })
         peer = connection
+
+        function receive(message: MessageEvent) {
+          if (signal.aborted) return
+          const frame = readMirrorFrame(message.data)
+          if (!frame || frame.sequence < sequence) return
+          sequence = frame.sequence
+          lastSeen = performance.now()
+          if (!lastReply || lastSeen - lastReply >= mirrorHeartbeatMs * 0.8) {
+            lastReply = lastSeen
+            sendControl("alive")
+            if (signal.aborted) return
+          }
+          clearTimeout(connectionTimer)
+          clearTimeout(pairingTimer)
+          if (document.hidden || shown === sequence) return
+          shown = sequence
+          if (frame.payload.view === "paused") {
+            setView(null)
+            setStatus("paused")
+          } else {
+            setView(frame.payload)
+            setStatus("live")
+          }
+        }
+
+        function enableFast() {
+          if (frames?.readyState === "open") sendControl("fast")
+        }
+
         connection.ondatachannel = (event) => {
+          if (!signal.aborted && event.channel.label === mirrorFramesLabel && !frames) {
+            frames = event.channel
+            frames.onmessage = receive
+            frames.onopen = enableFast
+            enableFast()
+            return
+          }
           if (signal.aborted || event.channel.label !== mirrorChannelLabel || activeChannel) {
             event.channel.close()
             return
           }
           const channel = activeChannel = event.channel
+          channel.onopen = enableFast
+          enableFast()
           channel.onclose = () => finish()
           channel.onmessage = (message) => {
             if (signal.aborted) return
@@ -159,26 +246,7 @@ export default function CheckoutDisplayViewer() {
               catch { setError("จอเชื่อมแล้ว แต่เบราว์เซอร์จำจอนี้ไม่ได้") }
               return
             }
-            const frame = readMirrorFrame(message.data)
-            if (!frame || frame.sequence <= sequence) return
-            sequence = frame.sequence
-            lastSeen = performance.now()
-            if (!lastReply || lastSeen - lastReply >= mirrorHeartbeatMs) {
-              lastReply = lastSeen
-              if (channel.readyState === "open") {
-                try { channel.send("alive") } catch { finish(); return }
-              }
-            }
-            clearTimeout(connectionTimer)
-            clearTimeout(pairingTimer)
-            if (document.hidden) return
-            if (frame.payload.view === "paused") {
-              setView(null)
-              setStatus("paused")
-            } else {
-              setView(frame.payload)
-              setStatus("live")
-            }
+            receive(message)
           }
         }
         connection.onconnectionstatechange = () => {
@@ -198,12 +266,14 @@ export default function CheckoutDisplayViewer() {
       }
     }
 
-    document.addEventListener("visibilitychange", resetVisibleView)
+    document.addEventListener("visibilitychange", visibilityChanged)
+    window.addEventListener("online", wake)
     window.addEventListener("pagehide", leavePage)
     window.addEventListener("pageshow", restorePage)
     void connect()
     return () => {
-      document.removeEventListener("visibilitychange", resetVisibleView)
+      document.removeEventListener("visibilitychange", visibilityChanged)
+      window.removeEventListener("online", wake)
       window.removeEventListener("pagehide", leavePage)
       window.removeEventListener("pageshow", restorePage)
       leavePage()
@@ -235,6 +305,12 @@ export default function CheckoutDisplayViewer() {
     try { localStorage.setItem(modeKey, next ? "1" : "0") } catch { /* The mode still works for this visit. */ }
   }
 
+  const paymentTotal = view?.paymentReady ? view.amountDue : null
+  const total = view?.amountDue ?? view?.subtotal
+  const [whole, fraction = ""] = view?.received?.split(".") ?? []
+  const received = whole === undefined ? null : `${whole || "0"}.${fraction.padEnd(2, "0")}`
+  const difference = view?.shortfall ?? view?.change
+
   return (
     <main ref={screen} className={styles.viewer}>
       <header className={styles.viewerHeader}>
@@ -249,47 +325,48 @@ export default function CheckoutDisplayViewer() {
         </div>
       </header>
       {fullMessage && <p className={styles.viewerFullMessage} role="status">{fullMessage}</p>}
-      {view && large && (
-        <div className={`${styles.viewerGrid} ${styles.customerGrid}`}>
-          <section className={styles.customerCard} aria-labelledby="mirror-received">
-            <h2 id="mirror-received">รับเงินมา</h2>
-            <p style={{ "--digits": view.received?.length ?? 1 } as CSSProperties}>
-              {view.received === null ? "–" : <><span>฿</span>{view.received}</>}
-            </p>
+      {view && (
+        <div className={styles.viewerGrid} data-large={large}>
+          <section className={styles.billTotal} aria-labelledby="mirror-total">
+            <h2 id="mirror-total">ยอดรวมบิลนี้</h2>
+            <p style={moneyDigits(total)}><span>฿</span>{total}</p>
           </section>
-          <section className={styles.customerCard} aria-labelledby="mirror-change" data-change data-short={view.shortfall !== null}>
-            <h2 id="mirror-change">{view.shortfall !== null ? "ขาดอีก" : "เงินทอน"}</h2>
-            <p style={{ "--digits": (view.shortfall ?? view.change)?.length ?? 1 } as CSSProperties}>
-              {view.shortfall === null && view.change === null ? "–" : <><span>฿</span>{view.shortfall ?? view.change}</>}
-            </p>
+          <section className={styles.cashCalculation} aria-label="วิธีคิดเงินทอน">
+            <dl>
+              <div><dt>รับเงินมา</dt><dd style={moneyDigits(received)}>{received ?? "–"}</dd></div>
+              <div className={styles.cashMinus}>
+                <dt>ยอดบิล</dt>
+                <dd style={moneyDigits(view.amountDue)}>{view.amountDue === null ? "–" : <><span>−</span> {view.amountDue}</>}</dd>
+              </div>
+              <div className={styles.cashResult} data-short={view.shortfall !== null} data-empty={view.shortfall === null && view.change === null}>
+                <dt>{view.shortfall !== null ? "ขาดอีก" : "เงินทอน"}</dt>
+                <dd style={moneyDigits(difference)}><strong>{difference ?? "–"}</strong></dd>
+              </div>
+            </dl>
           </section>
-        </div>
-      )}
-      {view && !large && (
-        <div className={styles.viewerGrid}>
-          <section className={styles.viewerSummary} aria-label="ยอดสะสม">
-            <h2>ยอดสะสม</h2>
-            <p className={styles.viewerTotal}><span>฿</span> {view.subtotal}</p>
-            {view.amountDue !== null && view.amountDue !== view.subtotal && (
-              <p className={styles.viewerDue}>ยอดจ่าย <strong>฿{view.amountDue}</strong></p>
-            )}
-            {view.rows.length > 0 && <ol className={styles.viewerRows} aria-label="รายการที่รวมแล้ว">
-              {view.rows.map((row, index) => <li key={index}><span>รายการที่ {index + 1}</span><strong>{row}</strong></li>)}
-            </ol>}
-            {view.rowCount > view.rows.length && <p className={styles.viewerMore}>รวม {view.rowCount} รายการ</p>}
+          <section className={styles.paymentQr} aria-labelledby="mirror-payment">
+            <div className={styles.paymentHeading}>
+              <h2 id="mirror-payment">สแกนจ่าย</h2>
+              <p>{paymentTotal ? "กรอกยอดบิลในแอปธนาคาร" : view.saving ? "กำลังปิดยอด" : "รอยอดชำระ"}</p>
+            </div>
+            <div className={styles.paymentCode}>
+              {paymentTotal && <Image src={paymentQr} alt="QR รับเงินร้านสามสอง" unoptimized loading="eager" />}
+            </div>
           </section>
-          <section className={styles.viewerPayment} aria-label="รายการปัจจุบันและเงินทอน">
-            <p className={styles.viewerExpression}>{view.expression || "รายการปัจจุบัน"}</p>
-            <output className={styles.viewerCurrent} data-error={view.error}>{view.current}</output>
-            {view.received !== null && <p className={styles.viewerReceived}>รับ ฿{view.received}</p>}
-            {(view.change !== null || view.shortfall !== null) && (
-              <p className={styles.viewerChange} data-short={view.shortfall !== null}>
-                <span>{view.shortfall !== null ? "ขาดอีก" : "เงินทอน"}</span>
-                <strong>฿{view.shortfall ?? view.change}</strong>
-              </p>
-            )}
-            {view.saving && <p className={styles.viewerMore}>กำลังปิดยอด</p>}
-          </section>
+          {!large && (
+            <section className={styles.viewerDetails} aria-label="รายละเอียดการคิดเงิน">
+              <div>
+                <p className={styles.viewerExpression}>{view.expression || "รายการปัจจุบัน"}</p>
+                <output className={styles.viewerCurrent} data-error={view.error}>{view.current}</output>
+              </div>
+              {view.rows.length > 0 && <div>
+                <ol className={styles.viewerRows} aria-label="รายการที่รวมแล้ว">
+                  {view.rows.map((row, index) => <li key={index}><span>รายการที่ {index + 1}</span><strong>{row}</strong></li>)}
+                </ol>
+                {view.rowCount > view.rows.length && <p className={styles.viewerMore}>รวม {view.rowCount} รายการ</p>}
+              </div>}
+            </section>
+          )}
         </div>
       )}
     </main>

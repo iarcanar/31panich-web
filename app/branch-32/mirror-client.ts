@@ -10,6 +10,7 @@ export async function mirrorRequest<T>(body: object, signal?: AbortSignal, keepa
     body: JSON.stringify(body), cache: "no-store", signal, keepalive,
   })
   const data = await response.json()
+  signal?.throwIfAborted()
   if (!response.ok) throw new MirrorRequestError(response.status, data.error || "เชื่อมจอไม่สำเร็จ")
   return data as T
 }
@@ -21,7 +22,15 @@ export async function waitForMirror<T>(
     signal.throwIfAborted()
     const data = await mirrorRequest<T>(body, signal)
     if (ready(data)) return data
-    await new Promise((resolve) => setTimeout(resolve, Math.min(maxDelay, 700 * 2 ** Math.floor(attempt / 6))))
+    await new Promise<void>((resolve) => {
+      function ready() {
+        clearTimeout(timer)
+        signal.removeEventListener("abort", ready)
+        resolve()
+      }
+      const timer = setTimeout(ready, Math.min(maxDelay, 240 * 2 ** Math.floor(attempt / 5)))
+      signal.addEventListener("abort", ready, { once: true })
+    })
   }
 }
 

@@ -5,6 +5,7 @@ export const mirrorHeartbeatMs = 1_000
 export const mirrorStaleMs = 3_000
 export const mirrorRowLimit = 12
 export const mirrorChannelLabel = "branch-32-display"
+export const mirrorFramesLabel = "branch-32-display-frames"
 
 export type MirrorView = { view: "paused" } | {
   view: "checkout"
@@ -12,6 +13,7 @@ export type MirrorView = { view: "paused" } | {
   current: string
   subtotal: string
   amountDue: string | null
+  paymentReady?: boolean
   received: string | null
   change: string | null
   shortfall: string | null
@@ -46,6 +48,7 @@ export function readMirrorFrame(data: unknown): MirrorFrame | null {
     const amount = (value: unknown) => value === null || text(value, 80)
     if (view?.view !== "checkout" || !text(view.expression, 2_000) || !text(view.current, 150) ||
         !text(view.subtotal, 80) || !amount(view.amountDue) || !amount(view.received) ||
+        (view.paymentReady !== undefined && typeof view.paymentReady !== "boolean") ||
         !amount(view.change) || !amount(view.shortfall) || typeof view.saving !== "boolean" ||
         typeof view.error !== "boolean" || !Array.isArray(view.rows) || view.rows.length > mirrorRowLimit ||
         !view.rows.every((row) => text(row, 80)) || !Number.isSafeInteger(view.rowCount) ||

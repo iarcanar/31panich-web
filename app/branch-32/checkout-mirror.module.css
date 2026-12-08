@@ -16,8 +16,8 @@
 
 .viewer {
   min-height: 100dvh; color: #f4f1e9; background: #11120f; font-variant-numeric: tabular-nums;
-  padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
-    max(20px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  padding: max(clamp(10px, 2.4dvh, 20px), env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(clamp(10px, 2.4dvh, 20px), env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
 }
 .viewer:fullscreen { width: 100%; height: 100%; overflow: auto; }
 .viewerHeader, .viewerGrid { width: min(1260px, 100%); margin-inline: auto; }
@@ -45,46 +45,105 @@
 }
 .viewerFullscreen:focus-visible, .viewerMode:focus-visible { outline: 2px solid #e6c77d; outline-offset: 2px; }
 .viewerFullMessage { color: #c6c5b7; width: min(1260px, 100%); margin: 8px auto 0; font-size: 13px; text-align: right; }
-.viewerGrid { display: grid; gap: 14px; margin-top: 18px; }
-.viewerSummary, .viewerPayment {
-  min-width: 0; padding: clamp(16px, 3vw, 30px);
+.viewerGrid {
+  display: grid; grid-template-areas: "total" "cash" "qr" "details";
+  grid-template-columns: minmax(0, 1fr); gap: clamp(8px, 1.5vw, 16px); margin-top: clamp(8px, 1.6dvh, 16px);
+}
+.billTotal, .cashCalculation, .paymentQr, .viewerDetails {
+  min-width: 0; padding: clamp(9px, 2.4vw, 24px);
   border: 1px solid #3f4237; border-radius: 16px; background: #20211b;
 }
-.viewerSummary h2, .viewerExpression { color: #c6c5b7; font-size: clamp(15px, 2.5vw, 19px); }
-.viewerTotal, .viewerCurrent, .viewerChange strong {
-  font-size: clamp(38px, 7vw, 80px); line-height: 1.12; font-weight: 750; overflow-wrap: anywhere;
+.billTotal {
+  grid-area: total; display: grid; align-content: center; text-align: center; container-type: inline-size;
+  background: #ffda43; border-color: #ffda43; color: #14130d;
 }
-.viewerTotal span { color: #e6c77d; font-size: .55em; }
-.viewerDue, .viewerReceived, .viewerMore { color: #c6c5b7; font-size: clamp(14px, 2vw, 20px); margin-top: 9px; }
-.viewerRows { margin-top: 13px; max-height: 40dvh; overflow: auto; }
+.billTotal h2, .paymentHeading h2 { font-size: clamp(15px, 2.1vw, 24px); font-weight: 750; }
+.billTotal p {
+  --number-size: clamp(33px, 7vw, 82px);
+  font-size: min(var(--number-size), calc(146cqi / (var(--digits) + 1)));
+  line-height: 1.09; min-height: calc(1.09 * var(--number-size)); font-weight: 850; overflow-wrap: anywhere;
+}
+.billTotal p span { margin-inline-end: .16em; font-size: .62em; }
+.cashCalculation { grid-area: cash; display: grid; align-content: center; container-type: inline-size; }
+.cashCalculation dl { display: grid; gap: clamp(4px, 1.4dvh, 14px); }
+.cashCalculation dl > div {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline;
+  gap: clamp(7px, 2vw, 24px); min-width: 0;
+}
+.cashCalculation dt { color: #d9d8cc; font-size: clamp(14px, 2.7cqi, 24px); font-weight: 650; }
+.cashCalculation dd {
+  --number-size: clamp(26px, 8cqi, 62px);
+  font-size: min(var(--number-size), calc(112cqi / (var(--digits) + 1)));
+  line-height: 1.12; min-height: calc(1.12 * var(--number-size)); text-align: right; font-weight: 750; overflow-wrap: anywhere;
+}
+.cashMinus { border-bottom: 1px solid #858777; padding-bottom: clamp(4px, 1.2dvh, 12px); }
+.cashMinus span { color: #c6c5b7; }
+.cashCalculation .cashResult, .cashResult dt { color: #8de8a9; }
+.cashCalculation .cashResult[data-short=true], .cashResult[data-short=true] dt { color: #ffc49f; }
+.cashCalculation .cashResult[data-empty=true], .cashResult[data-empty=true] dt { color: #c6c5b7; }
+.cashResult dd { --number-size: clamp(28px, 9.6cqi, 78px); padding-block-end: .16em; }
+.cashResult strong { font-weight: 850; border-bottom: .12em double currentColor; }
+.viewerGrid[data-large=true] .cashCalculation dt { font-size: clamp(15px, 3.5cqi, 32px); }
+.viewerGrid[data-large=true] .cashCalculation dd { --number-size: clamp(28px, 10.5cqi, 90px); }
+.viewerGrid[data-large=true] .cashResult dd { --number-size: clamp(32px, 13cqi, 116px); }
+.paymentQr {
+  grid-area: qr; display: grid; justify-items: center; align-content: center; gap: 6px; text-align: center;
+}
+.paymentHeading { display: grid; gap: 2px; }
+.paymentHeading p, .viewerMore { color: #c6c5b7; font-size: clamp(12px, 1.8vw, 16px); }
+.paymentCode { width: min(100%, clamp(182px, min(64vw, 30dvh), 288px)); aspect-ratio: 1; }
+.paymentCode img {
+  display: block; width: 100%; height: auto; background: white; image-rendering: pixelated;
+}
+.viewerDetails {
+  grid-area: details; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
+.viewerRows { max-height: 23dvh; overflow: auto; }
 .viewerRows li {
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
   border-top: 1px solid #3f4237; padding-block: 8px; font-size: clamp(14px, 2.3vw, 20px);
 }
 .viewerRows span { color: #c6c5b7; }
-.viewerPayment { text-align: right; }
-.viewerExpression { min-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.viewerCurrent { display: block; min-height: 1.12em; }
-.viewerCurrent[data-error=true] { color: #ffc49f; font-size: clamp(20px, 4vw, 38px); }
-.viewerChange { color: #82e8a7; margin-top: 14px; }
-.viewerChange[data-short=true] { color: #ffc49f; }
-.viewerChange span, .viewerChange strong { display: block; }
-.customerCard {
-  display: grid; align-content: center; gap: clamp(8px, 2vw, 20px); text-align: center;
-  min-width: 0; min-height: clamp(145px, 34dvh, 390px); padding: clamp(12px, 3vw, 36px);
-  border: 1px solid #3f4237; border-radius: 16px; background: #20211b; container-type: inline-size;
+.viewerExpression { color: #c6c5b7; min-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewerCurrent { display: block; font-size: clamp(22px, 4vw, 42px); font-weight: 750; overflow-wrap: anywhere; }
+.viewerCurrent[data-error=true] { color: #ffc49f; }
+@media (min-width: 520px) and (orientation: landscape) {
+  .viewerGrid {
+    grid-template-areas: "total cash" "qr cash" "details details";
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.35fr);
+  }
+  .cashCalculation, .billTotal { padding-inline: clamp(16px, 3vw, 44px); }
+  .paymentCode { width: min(100%, clamp(174px, 40dvh, 300px)); }
+  .viewerDetails { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.customerCard h2 { color: #d9d8cc; font-size: clamp(22px, 4vw, 44px); font-weight: 650; }
-.customerCard p {
-  font-size: clamp(24px, min(24cqi, calc(145cqi / (var(--digits) + 1))), 180px);
-  line-height: 1.06; font-weight: 800; overflow-wrap: anywhere;
+@media (max-height: 470px) and (min-width: 520px) and (orientation: landscape) {
+  .viewerHeader { padding-bottom: 4px; }
+  .viewerHeader h1 { font-size: 22px; }
+  .viewerGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.23fr); gap: 6px; }
+  .billTotal, .cashCalculation, .paymentQr { padding-block: 6px; }
+  .billTotal h2 { font-size: 15px; }
+  .billTotal p { --number-size: clamp(25px, 8.5dvh, 38px); }
+  .paymentQr { gap: 4px; }
+  .paymentHeading { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 6px; }
+  .paymentHeading h2 { font-size: 14px; }
+  .paymentHeading p { font-size: 11px; }
+  .paymentCode { width: min(100%, clamp(150px, calc(100dvh - 195px), 206px)); }
 }
-.customerCard p span { margin-right: .14em; font-size: .48em; }
-.customerCard[data-change] { background: #18231b; color: #8de8a9; }
-.customerCard[data-change][data-short=true] { background: #29211a; color: #ffc49f; }
-@media (min-width: 700px) and (orientation: landscape) {
-  .viewerGrid { grid-template-columns: 1fr 1.08fr; }
-  .viewerSummary, .viewerPayment { min-height: 48dvh; }
-  .customerGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .customerCard { min-height: clamp(200px, 65dvh, 560px); }
+@media (max-height: 350px) and (min-width: 520px) and (orientation: landscape) {
+  .viewer { padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom)); }
+  .viewerGrid { margin-top: 5px; gap: 5px; }
+  .billTotal { padding-block: 4px; }
+}
+@media (max-width: 440px) {
+  .viewerHeader { flex-wrap: nowrap; column-gap: 7px; padding-bottom: 6px; }
+  .viewerHeader h1 { flex-shrink: 0; font-size: 20px; }
+  .viewerHeader p { min-width: 0; font-size: 12px; }
+  .viewerControls { gap: 5px; }
+  .viewerMode { padding-inline: 8px; }
+}
+@media (max-width: 440px) and (max-height: 630px) {
+  .viewerGrid { gap: 6px; }
+  .billTotal, .cashCalculation, .paymentQr { padding-block: 6px; }
+  .cashCalculation dl { gap: 4px; }
+  .cashMinus { padding-bottom: 4px; }
 }

@@ -174,12 +174,15 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const due = useMemo(() => amounts ? checkoutTotal(amounts) : null, [amounts])
   const received = cash.method === "custom" ? cash.custom : cash.method
   const change = due !== null && /\d/.test(received) ? checkoutChange(due, received) : null
+  const paymentReady = !saving && due !== null && Number(due) > 0 &&
+    (state.working.phase === "empty" || state.working.phase === "result")
   const mirrorView = useMemo<MirrorView>(() => !open || showHistory ? { view: "paused" } : {
     view: "checkout",
     expression: expression.slice(-2_000),
     current: error || result,
     subtotal: total,
     amountDue: due !== null ? groupDigits(due) : null,
+    paymentReady,
     received: /\d/.test(received) ? groupDigits(received) : null,
     change: change && !change.short ? change.amount : null,
     shortfall: change?.short ? change.amount : null,
@@ -187,7 +190,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     rowCount: groups.length,
     saving,
     error: !!error,
-  }, [open, showHistory, expression, result, error, total, due, received, change?.amount, change?.short, groups, saving])
+  }, [open, showHistory, expression, result, error, total, due, paymentReady, received, change?.amount, change?.short, groups, saving])
   const attempt = ledger.attempt
   const pending = attempt && !wasClosed(ledger, attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot
