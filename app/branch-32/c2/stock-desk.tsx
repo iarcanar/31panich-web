@@ -7,7 +7,9 @@ import { maxCatalogBarcodeLength, normalizeCatalogBarcode, validCatalogBarcode, 
 import { stockCountTotal, stockCountUnits, type StockCountInput, type StockMovement, type StockSnapshot } from "@/lib/branch-32-stock-types"
 import brandMark from "../brand-mark.webp"
 import CatalogCamera from "../c1/catalog-camera"
-import { catalogError, catalogRequest } from "../c1/catalog-client"
+import { catalogError, catalogPhotoEndpoint, catalogRequest, englishBarcodeKey, useScannerCapture } from "../c1/catalog-client"
+import ProductHero, { heroTitle } from "../c1/product-hero"
+import { branchPhotoUrl } from "../desk-photo"
 import s from "../c1/catalog.module.css"
 import stock from "./stock.module.css"
 
@@ -42,6 +44,7 @@ export default function StockDesk() {
   const pending = useRef(false)
   const productHeading = useRef<HTMLHeadingElement>(null)
   const countHeading = useRef<HTMLHeadingElement>(null)
+  const scanInput = useRef<HTMLInputElement>(null)
   const reviewing = !!review
 
   useEffect(() => {
@@ -94,6 +97,7 @@ export default function StockDesk() {
     setBarcode(value)
     lookup(value)
   }, [lookup])
+  useScannerCapture(scanInput, !snapshot && !busy, setBarcode, () => setCamera(false))
 
   function loadProducts(offset: number) {
     setCamera(false)
@@ -201,9 +205,10 @@ export default function StockDesk() {
           <section className={s.panel} aria-labelledby="stock-lookup">
             <h2 id="stock-lookup">ค้นหาสินค้า</h2>
             <form className={s.scan} onSubmit={(event) => { event.preventDefault(); lookup(barcode) }}>
-              <input type="text" aria-label="บาร์โค้ดหรือรหัส C1" placeholder="ยิงสแกน หรือพิมพ์รหัส" enterKeyHint="search"
+              <input ref={scanInput} type="text" aria-label="บาร์โค้ดหรือรหัส C1" placeholder="ยิงสแกน หรือพิมพ์รหัส" enterKeyHint="search"
                 autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={maxCatalogBarcodeLength}
-                disabled={busy} value={barcode} onChange={(event) => setBarcode(event.target.value)} />
+                disabled={busy} value={barcode} onKeyDown={(event) => englishBarcodeKey(event, setBarcode)}
+                onChange={(event) => setBarcode(event.target.value)} />
               <button className={s.primary} type="submit" disabled={busy || !barcode.trim()}>{busy ? "กำลังค้นหา…" : "ค้นหาสินค้า"}</button>
             </form>
             <div className={s.actions}>
@@ -232,7 +237,9 @@ export default function StockDesk() {
         </>}
         {snapshot && <>
           <section className={s.panel} aria-labelledby="stock-product">
-            <h2 className={s.itemHeading} id="stock-product" ref={productHeading} tabIndex={-1}>{snapshot.product.name}</h2>
+            <ProductHero photo={snapshot.product.photo && branchPhotoUrl(catalogPhotoEndpoint, snapshot.product.id, snapshot.product.photo.imageId)}>
+              <h2 className={heroTitle} id="stock-product" ref={productHeading} tabIndex={-1}>{snapshot.product.name}</h2>
+            </ProductHero>
             <dl className={stock.overview}>
               <div className={stock.tile + " " + s.stockZone}>
                 <dt>{stale ? "ยอดก่อนบันทึก" : "ยอดนับล่าสุด"}</dt>

@@ -8,7 +8,7 @@ import {
 } from "@/lib/branch-32-catalog-types"
 import brandMark from "../brand-mark.webp"
 import CatalogCamera from "./catalog-camera"
-import { catalogError, catalogRequest } from "./catalog-client"
+import { catalogError, catalogRequest, englishBarcodeKey, useScannerCapture } from "./catalog-client"
 import CatalogEditor from "./catalog-editor"
 import s from "./catalog.module.css"
 
@@ -53,6 +53,7 @@ export default function CatalogDesk() {
     }
   }, [!!data, editor, guidedEntry, mobileView])
   useEffect(() => { window.scrollTo(0, 0) }, [editor, mobileView])
+  useScannerCapture(scanInput, !!data && !editor && !busy, setBarcode, () => { setCamera(false); setMobileView("typing") })
 
   const openLookup = useCallback(async (value: string, byId = false) => {
     if (lookupPending.current) return
@@ -171,7 +172,7 @@ export default function CatalogDesk() {
               {(!guidedEntry || mobileView === "typing") && <form className={s.scan} onSubmit={(event) => { event.preventDefault(); void openLookup(barcode) }}>
                 <input ref={scanInput} aria-label="บาร์โค้ดหรือรหัส C1" placeholder="ยิงสแกน หรือพิมพ์ตัวเลข"
                   type="text" enterKeyHint="search" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={maxCatalogBarcodeLength}
-                  value={barcode} onChange={(event) => setBarcode(event.target.value)} />
+                  value={barcode} onKeyDown={(event) => englishBarcodeKey(event, setBarcode)} onChange={(event) => setBarcode(event.target.value)} />
                 <button type="submit" className={s.primary} disabled={busy || !barcode.trim()}>{busy ? "กำลังโหลด…" : "ตรวจบาร์โค้ด"}</button>
               </form>}
               {(!guidedEntry || mobileView === "choose") && <div className={guidedEntry ? s.choices : s.actions}>

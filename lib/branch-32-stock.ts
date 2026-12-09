@@ -55,9 +55,9 @@ export async function readStockSnapshot(id: string, offset: number): Promise<Sto
     records = (history.get(id) ?? []).slice(offset, offset + pageSize + 1).map((movementId) => movements.get(movementId)!)
   }
   if (!product) throw new ReceiptError(404, "ไม่พบสินค้า")
-  const { code, name, revision, units } = product
+  const { code, name, revision, units, photo } = product
   return {
-    product: { id, code, name, revision, units },
+    product: { id, code, name, revision, units, photo },
     position,
     movements: records.slice(0, pageSize).map((record) => record.movement),
     nextOffset: records.length > pageSize ? offset + pageSize : null,

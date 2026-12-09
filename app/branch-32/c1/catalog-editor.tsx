@@ -9,8 +9,9 @@ import {
 import {
   branchPhotoTypes, branchPhotoUrl, maxBranchSourceSize, prepareBranchPhoto, uploadBranchPhoto, type SignedBranchPhoto,
 } from "../desk-photo"
-import { catalogError, catalogPhotoEndpoint, catalogRequest } from "./catalog-client"
+import { catalogError, catalogPhotoEndpoint, catalogRequest, englishBarcodeKey } from "./catalog-client"
 import s from "./catalog.module.css"
+import ProductHero, { heroTitle } from "./product-hero"
 
 type ProductDraft = { kind: "product"; id: string; product?: CatalogProduct; barcode?: string; source?: CatalogProduct }
 type TemplateDraft = { kind: "category"; category: CatalogCategory }
@@ -39,7 +40,7 @@ function BarcodeField({ sale, onChange, collapse = false }: {
 }) {
   const field = <label>บาร์โค้ดหรือ QR ของหน่วยนี้
     <input maxLength={maxCatalogBarcodeLength} value={sale.barcode} autoCapitalize="off" autoComplete="off" spellCheck={false}
-      onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }}
+      onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); else englishBarcodeKey(event, onChange) }}
       onChange={(event) => onChange(event.target.value)} />
   </label>
   return collapse ? <details className={s.advanced}>
@@ -289,9 +290,13 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
   return (
     <section className={wizard ? s.stepPanel : s.panel} aria-labelledby="catalog-form">
       {wizard && <p className={s.stepLabel}>ขั้นที่ {step === "photo" ? 2 : step === "details" ? 3 : 4} / 4</p>}
+      {product && <ProductHero photo={photoUrl}>
+        <h2 className={heroTitle} id="catalog-form" ref={heading}>{productName || product.name}</h2>
+      </ProductHero>}
       <div className={product ? s.editHeader : undefined}>
         <div className={product ? s.editHeading : s.panelHead}>
-          <h2 className={productName ? s.itemHeading : undefined} id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{productName || title}</h2>
+          {product ? <p className={s.editLabel}>{title}</p>
+            : <h2 className={productName ? s.itemHeading : undefined} id="catalog-form" ref={heading} tabIndex={wizard ? -1 : undefined}>{productName || title}</h2>}
           {source && <button type="button" className={s.outline} onClick={onClose} disabled={saving}>ยกเลิกการเพิ่ม</button>}
           {product ? <button type="submit" className={s.primary} form={inputId + "-form"}
             disabled={!ready || saving || preparing}>{saving ? "กำลังบันทึก…" : "บันทึก"}</button>
@@ -300,7 +305,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
         {product && !ready && <p className={s.muted}>ตรวจชื่อ ประเภท หน่วย และราคาขายให้ครบ</p>}
         {product && error && <p className={s.error} role="alert">{error}</p>}
       </div>
-      {productName && <h3 className={s.formStage}>{title}</h3>}
+      {productName && !product && <h3 className={s.formStage}>{title}</h3>}
       {previewCode && <p className={s.status}>บาร์โค้ด <code>{catalogBarcodePreview(previewCode)}</code></p>}
       {product && <div className={s.actions}>
         <a className={s.outline} href="#catalog-sale-units">แก้ไขราคาและหน่วย</a>

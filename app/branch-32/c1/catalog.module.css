@@ -127,6 +127,7 @@
   align-items: start;
   gap: .65rem;
 }
+.editHeading .editLabel { margin: 0; align-self: center; color: var(--muted); font-weight: 700; }
 .editHeading .itemHeading {
   display: -webkit-box;
   -webkit-box-orient: vertical;

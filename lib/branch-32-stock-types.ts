@@ -27,7 +27,7 @@ export type StockMovement = {
 }
 
 export type StockSnapshot = {
-  product: Pick<CatalogProduct, "id" | "code" | "name" | "revision" | "units">
+  product: Pick<CatalogProduct, "id" | "code" | "name" | "revision" | "units" | "photo">
   position: StockPosition | null
   movements: StockMovement[]
   nextOffset: number | null
