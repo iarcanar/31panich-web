@@ -6,10 +6,10 @@ import { breadcrumbSchema } from "@/lib/structured-data"
 
 export const metadata: Metadata = {
   title: "แคตตาล็อก",
-  description: "แคตตาล็อกสินค้า EMTOP Dongcheng(DC) iNGCO Beger ATM Spray Galant กาแลนท์ เครื่องมือช่าง สีทาบ้าน สีสเปรย์ ร้านสามหนึ่งพานิช ลพบุรี",
+  description: "แคตตาล็อกสินค้า Osuka EMTOP Dongcheng iNGCO Beger ATM Spray Galant TOA และ Lobster เครื่องมือช่าง สีทาบ้าน สีสเปรย์ ร้านสามหนึ่งพานิช ลพบุรี",
   openGraph: {
     title: "แคตตาล็อกสินค้า สามหนึ่งพานิช",
-    description: "แคตตาล็อกเครื่องมือช่าง สี วัสดุก่อสร้าง EMTOP Dongcheng iNGCO Beger",
+    description: "แคตตาล็อกเครื่องมือช่าง สีทาบ้าน สีสเปรย์ และสีกันสนิมจากแบรนด์ที่สามหนึ่งพานิชจำหน่าย",
     images: [{ url: "/bg-catalog.webp", width: 1920, height: 823, alt: "แคตตาล็อกสินค้า สามหนึ่งพานิช" }],
   },
 }

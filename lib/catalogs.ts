@@ -49,6 +49,20 @@ export const CATALOGS = [
     url: "/catalog/galant-2026.pdf",
     image: "/catalog/galant.webp",
   },
+  {
+    id: "toa",
+    brand: "TOA",
+    description: "TOA Color Trends 2026 รวมเฉดสีและไอเดียจับคู่สีสำหรับแต่งบ้าน",
+    url: "/catalog/toa-color-trends-2026.pdf",
+    image: "/catalog/toa.webp",
+  },
+  {
+    id: "lobster",
+    brand: "Lobster",
+    description: "แคตตาล็อกสีตรากุ้ง 4 in 1 รวมเฉดสีทับหน้าพร้อมกันสนิมสำหรับงานเหล็กและพื้นผิวหลากชนิด",
+    url: "/catalog/lobster-4-in-1-2024.pdf",
+    image: "/catalog/lobster.webp",
+  },
 ] as const
 
 export type CatalogId = (typeof CATALOGS)[number]["id"]
