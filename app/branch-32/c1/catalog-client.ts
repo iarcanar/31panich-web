@@ -32,6 +32,22 @@ export function englishBarcodeKey(event: KeyboardEvent<HTMLInputElement>, onValu
   onValue(input.value)
 }
 
+// Select the code left in a focused box, so the next scan replaces it instead of being appended to it.
+export function selectForNextScan(field: HTMLInputElement | null) {
+  if (field && document.activeElement === field) field.select()
+}
+
+// Enter in a form field must never save: a scan fired into the wrong field ends with Enter.
+// Move to the next field instead, so typing with Enter still flows.
+export function enterMovesToNextField(event: KeyboardEvent<HTMLFormElement>) {
+  const field = event.target
+  if (event.key !== "Enter" || event.nativeEvent.isComposing || !(field instanceof HTMLInputElement) || field.type === "file") return
+  event.preventDefault()
+  const fields = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input:not([type=file]), select"))
+    .filter((item) => !(item as HTMLInputElement).disabled && item.getClientRects().length > 0)
+  fields[fields.indexOf(field) + 1]?.focus()
+}
+
 export async function catalogRequest<T>(query = "", method = "GET", body?: object): Promise<T> {
   const response = await fetch("/api/branch-32/catalog" + query, {
     method, cache: "no-store",
@@ -61,6 +77,8 @@ export function useScannerCapture(
     function deliver() {
       const field = input.current
       if (!field || field.disabled) {
+        // The box can disappear while waiting (a lookup that finished opened a product): bring it back.
+        if (!field) latest.current.reveal?.()
         frame = requestAnimationFrame(deliver)
         return
       }
@@ -73,9 +91,14 @@ export function useScannerCapture(
       submit = false
     }
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
+      if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
       const target = event.target
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) return
+      // The page may focus the box as soon as it appears, while the scan is still arriving. Keep taking
+      // those keys until the code is delivered, or the rest of the scan would land in the box and then be
+      // overwritten by the first few characters held here.
+      const midScan = pending !== "" && target === input.current
+      if (!midScan && (event.defaultPrevented ||
+        target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select")))) return
       if (event.key === "Enter") {
         if (pending) {
           event.preventDefault()
@@ -87,6 +110,12 @@ export function useScannerCapture(
       const text = usKeyText(event.code, event.shiftKey) ?? (/^[\x20-\x7E]$/.test(event.key) ? event.key : null)
       if (!text || (!pending && text === " ")) return
       event.preventDefault()
+      // A finished scan still waiting for the box (e.g. disabled while a lookup runs) is replaced by the
+      // next scan, so two codes never run together into one.
+      if (submit) {
+        pending = ""
+        submit = false
+      }
       pending += text
       if (!frame) {
         latest.current.reveal?.()

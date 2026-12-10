@@ -9,7 +9,7 @@ import {
 import {
   branchPhotoTypes, branchPhotoUrl, maxBranchSourceSize, prepareBranchPhoto, uploadBranchPhoto, type SignedBranchPhoto,
 } from "../desk-photo"
-import { catalogError, catalogPhotoEndpoint, catalogRequest, englishBarcodeKey } from "./catalog-client"
+import { catalogError, catalogPhotoEndpoint, catalogRequest, englishBarcodeKey, enterMovesToNextField } from "./catalog-client"
 import s from "./catalog.module.css"
 import ProductHero, { heroTitle } from "./product-hero"
 
@@ -314,7 +314,7 @@ export default function CatalogEditor({ categories, draft, wizard, onClose, onCo
         <details className={s.internalCode}><summary>รหัส C1</summary><code>{product.code}</code></details>
       </div>}
       {template && <p className={s.muted}>ชื่อหมวดจะแสดงในสินค้าที่เชื่อมอยู่ การแก้หน่วยจะอัปเดตค่าที่ตรงกับหมวดเดิม</p>}
-      <form id={inputId + "-form"} className={wizard ? s.stepForm : undefined} onSubmit={(event) => {
+      <form id={inputId + "-form"} className={wizard ? s.stepForm : undefined} onKeyDown={enterMovesToNextField} onSubmit={(event) => {
         if (wizard && step !== "prices") {
           event.preventDefault()
           if (canAdvance) void advance()

@@ -7,7 +7,7 @@ import { maxCatalogBarcodeLength, normalizeCatalogBarcode, validCatalogBarcode, 
 import { stockCountTotal, stockCountUnits, type StockCountInput, type StockMovement, type StockSnapshot } from "@/lib/branch-32-stock-types"
 import brandMark from "../brand-mark.webp"
 import CatalogCamera from "../c1/catalog-camera"
-import { catalogError, catalogPhotoEndpoint, catalogRequest, englishBarcodeKey, useScannerCapture } from "../c1/catalog-client"
+import { catalogError, catalogPhotoEndpoint, catalogRequest, englishBarcodeKey, selectForNextScan, useScannerCapture } from "../c1/catalog-client"
 import ProductHero, { heroTitle } from "../c1/product-hero"
 import { branchPhotoUrl } from "../desk-photo"
 import s from "../c1/catalog.module.css"
@@ -87,6 +87,7 @@ export default function StockDesk() {
     const code = normalizeCatalogBarcode(value)
     if (!validCatalogBarcode(code)) {
       setError("กรุณาพิมพ์หรือสแกนบาร์โค้ดที่ถูกต้อง")
+      selectForNextScan(scanInput.current)
       return
     }
     void open({ barcode: code })
@@ -97,7 +98,14 @@ export default function StockDesk() {
     setBarcode(value)
     lookup(value)
   }, [lookup])
-  useScannerCapture(scanInput, !snapshot && !busy, setBarcode, () => setCamera(false))
+  // Scanning while a product is shown (or still loading) goes straight to the next lookup; only an open
+  // count is protected, so a stray scan cannot throw away numbers being entered.
+  useScannerCapture(scanInput, !counting, setBarcode, () => {
+    setCamera(false)
+    setSnapshot(null)
+    setNotice("")
+    setError("")
+  })
 
   function loadProducts(offset: number) {
     setCamera(false)

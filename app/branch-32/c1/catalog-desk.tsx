@@ -8,7 +8,7 @@ import {
 } from "@/lib/branch-32-catalog-types"
 import brandMark from "../brand-mark.webp"
 import CatalogCamera from "./catalog-camera"
-import { catalogError, catalogRequest, englishBarcodeKey, useScannerCapture } from "./catalog-client"
+import { catalogError, catalogRequest, englishBarcodeKey, selectForNextScan, useScannerCapture } from "./catalog-client"
 import CatalogEditor from "./catalog-editor"
 import s from "./catalog.module.css"
 
@@ -27,7 +27,8 @@ export default function CatalogDesk() {
   const [copySource, setCopySource] = useState<CatalogProduct | null>(null)
   const [mobileView, setMobileView] = useState<"choose" | "typing" | "camera" | "products">("choose")
   const scanInput = useRef<HTMLInputElement>(null)
-  const lookupPending = useRef(false)
+  const lookupPending = useRef<string | null>(null)
+  const queuedLookup = useRef<string | null>(null)
   const guidedEntry = mobile || !!copySource
 
   async function load() {
@@ -53,24 +54,39 @@ export default function CatalogDesk() {
     }
   }, [!!data, editor, guidedEntry, mobileView])
   useEffect(() => { window.scrollTo(0, 0) }, [editor, mobileView])
-  useScannerCapture(scanInput, !!data && !editor && !busy, setBarcode, () => { setCamera(false); setMobileView("typing") })
+  useScannerCapture(scanInput, !!data && !editor, setBarcode, () => { setCamera(false); setMobileView("typing") })
 
-  const openLookup = useCallback(async (value: string, byId = false) => {
-    if (lookupPending.current) return
+  // The newest code always wins: a code submitted while another is being looked up runs next,
+  // and a lookup whose box has since been typed or scanned over is dropped. The submit button stays
+  // enabled while busy because a disabled default button stops Enter from submitting the form.
+  const openLookup = useCallback(async (value: string, byId = false): Promise<void> => {
+    if (lookupPending.current !== null) {
+      // Scanning the code that is already loading again cancels anything queued after it.
+      if (!byId) queuedLookup.current = value.trim() === lookupPending.current ? null : value
+      return
+    }
     const key = byId ? value : normalizeCatalogBarcode(value)
     if (!byId && !validCatalogBarcode(key)) {
       setError("กรุณากรอกหรือสแกนบาร์โค้ดที่ถูกต้อง")
+      selectForNextScan(scanInput.current)
       return
     }
-    lookupPending.current = true
+    const submitted = value.trim()
+    // A product opened from the list also gives way to a code scanned while it was loading.
+    const superseded = () => queuedLookup.current !== null ||
+      !byId && (scanInput.current?.value.trim() || submitted) !== submitted
+    lookupPending.current = submitted
+    selectForNextScan(scanInput.current)
     setBusy(true)
     setError("")
     setNotice("")
     try {
       const query = "?" + new URLSearchParams({ [byId ? "id" : "barcode"]: key })
       const { product } = await catalogRequest<{ product: CatalogProduct | null }>(query)
+      if (superseded()) return
       if (product && copySource) {
         setError("รหัสนี้ใช้กับสินค้า “" + product.name + "” แล้ว กรุณาใช้รหัสใหม่")
+        selectForNextScan(scanInput.current)
         return
       }
       setEditor(product
@@ -78,10 +94,16 @@ export default function CatalogDesk() {
         : { kind: "product", id: crypto.randomUUID(), barcode: key, source: copySource ?? undefined })
       setBarcode("")
     } catch (error) {
-      setError(catalogError(error))
+      if (!superseded()) {
+        setError(catalogError(error))
+        selectForNextScan(scanInput.current)
+      }
     } finally {
-      lookupPending.current = false
+      lookupPending.current = null
       setBusy(false)
+      const next = queuedLookup.current
+      queuedLookup.current = null
+      if (next !== null) void openLookup(next)
     }
   }, [copySource])
 
@@ -173,7 +195,7 @@ export default function CatalogDesk() {
                 <input ref={scanInput} aria-label="บาร์โค้ดหรือรหัส C1" placeholder="ยิงสแกน หรือพิมพ์ตัวเลข"
                   type="text" enterKeyHint="search" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={maxCatalogBarcodeLength}
                   value={barcode} onKeyDown={(event) => englishBarcodeKey(event, setBarcode)} onChange={(event) => setBarcode(event.target.value)} />
-                <button type="submit" className={s.primary} disabled={busy || !barcode.trim()}>{busy ? "กำลังโหลด…" : "ตรวจบาร์โค้ด"}</button>
+                <button type="submit" className={s.primary} disabled={!barcode.trim()}>{busy ? "กำลังโหลด…" : "ตรวจบาร์โค้ด"}</button>
               </form>}
               {(!guidedEntry || mobileView === "choose") && <div className={guidedEntry ? s.choices : s.actions}>
                 <button type="button" className={guidedEntry ? s.primary : s.outline} disabled={busy || camera} onClick={() => {
