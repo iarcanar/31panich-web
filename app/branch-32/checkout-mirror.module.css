@@ -75,6 +75,14 @@
   line-height: 1.09; min-height: calc(1.09 * var(--number-size)); font-weight: 850; overflow-wrap: anywhere;
 }
 .billTotal p span { margin-inline-end: .16em; font-size: .62em; }
+/* After closing: a small payment QR sits above the total inside the yellow box. */
+.totalPayment {
+  --total-code-size: clamp(108px, 19dvh, 152px);
+  display: grid; justify-items: center; gap: 4px; margin-bottom: clamp(4px, 1.2dvh, 12px);
+}
+.totalCode { width: var(--total-code-size); padding: 6px; border-radius: 8px; background: white; }
+.totalCode img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.totalPayment small { font-size: clamp(12px, 1.7vw, 16px); font-weight: 700; }
 .cashCalculation { grid-area: cash; display: grid; align-content: center; container-type: inline-size; }
 .cashCalculation dl { display: grid; gap: clamp(4px, 1.4dvh, 14px); }
 .cashCalculation dl > div {
@@ -103,14 +111,13 @@
 }
 .paymentHeading { display: grid; gap: 2px; }
 .paymentHeading p, .viewerMore { color: #c6c5b7; font-size: clamp(12px, 1.8vw, 16px); }
-.paymentCode { width: min(100%, var(--payment-code-size)); aspect-ratio: 1; }
-.paymentCode img {
-  display: block; width: 100%; height: auto; background: white; image-rendering: pixelated;
-}
 .paymentItems {
   width: 100%; height: var(--payment-code-size); overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
   text-align: start;
 }
+/* The closed bill's items: small, and only as tall as they need. */
+.paymentItems[data-closed=true] { height: auto; max-height: var(--payment-code-size); }
+.paymentItems[data-closed=true] .viewerRows li { padding-block: 5px; font-size: clamp(12px, 1.7vw, 16px); }
 .viewerRows li, .viewerWorking {
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
   border-top: 1px solid #3f4237; padding-block: 8px; font-size: clamp(14px, 2.3vw, 20px);
@@ -130,6 +137,12 @@
   }
   .cashCalculation, .billTotal { padding-inline: clamp(16px, 3vw, 44px); }
   .paymentQr { --payment-code-size: clamp(174px, 40dvh, 300px); }
+  /* After closing, the screen never scrolls (iPad Safari with its toolbar included): the QR, total and
+     change stay in view and a long bill scrolls inside its own items box. */
+  .viewer[data-closed=true] { display: flex; flex-direction: column; height: 100dvh; }
+  .viewer[data-closed=true] .viewerGrid { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .viewer[data-closed=true] .paymentQr { min-height: 0; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+  .viewer[data-closed=true] .paymentItems { max-height: none; min-height: 0; }
 }
 @media (max-height: 470px) and (min-width: 520px) and (orientation: landscape) {
   .viewerHeader { padding-bottom: 4px; }
@@ -138,6 +151,9 @@
   .billTotal, .cashCalculation, .paymentQr { padding-block: 6px; }
   .billTotal h2 { font-size: 15px; }
   .billTotal p { --number-size: clamp(25px, 8.5dvh, 38px); }
+  .totalPayment { --total-code-size: clamp(84px, 24dvh, 112px); gap: 2px; margin-bottom: 0; }
+  .totalPayment small { font-size: 11px; }
+  .paymentItems[data-closed=true] .viewerRows li { padding-block: 3px; }
   .paymentQr { --payment-code-size: clamp(150px, 100dvh - 195px, 206px); gap: 4px; }
   .paymentHeading { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 6px; }
   .paymentHeading h2 { font-size: 14px; }

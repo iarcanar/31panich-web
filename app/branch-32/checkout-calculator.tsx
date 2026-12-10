@@ -512,13 +512,16 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
         const cashEntered = /\d/.test(cashReceived)
         const finalChange = cashEntered ? checkoutChange(closed.total, cashReceived) : null
         const saved = resetDraft()
+        // The customer display keeps the closed bill's items under the total while the customer pays.
         setClosedDisplay({
           view: "checkout", closed: true, paymentReady: Number(closed.total) > 0,
           expression: "", current: "0", subtotal: finalTotal, amountDue: finalTotal,
           received: cashEntered ? groupDigits(cashReceived) : null,
           change: finalChange && !finalChange.short ? finalChange.amount : null,
           shortfall: finalChange?.short ? finalChange.amount : null,
-          rows: [], rowCount: 0, saving: false, error: false,
+          rows: submitted.slice(-mirrorRowLimit).map(groupDigits),
+          rowFormulas: (formulas ?? submitted.map(() => "")).slice(-mirrorRowLimit).map(clipFormula),
+          rowCount: submitted.length, saving: false, error: false,
         })
         updateLedger({ ...updated, attempt: null }, saved)
       } else {
@@ -650,6 +653,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
                   return (
                     <li key={index}>
                       <span>รายการที่ {index + 1}</span>
+                      {formulas[index] && <span className={styles.groupFormula}>{formulas[index]} =</span>}
                       <strong>{amount}</strong>
                       <button type="button" aria-label={`ลบรายการที่ ${index + 1}`} disabled={lockedDraft} onClick={() => {
                         focusCalculator()

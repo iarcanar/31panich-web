@@ -121,6 +121,7 @@
 .groups li:first-child { position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .groups li span, .empty, .expression { color: var(--soft); }
 .groups strong { margin-left: auto; overflow-wrap: anywhere; }
+.groups li .groupFormula { flex: 1 1 auto; min-width: 0; color: inherit; text-align: end; overflow-wrap: anywhere; }
 .empty { font-size: 13px; padding: 4px 0 0; }
 .calculator { display: grid; gap: 6px; padding-top: 8px; }
 .display { text-align: right; min-width: 0; padding: 0 5px; }
@@ -159,6 +160,7 @@
   .groups li { height: 44px; }
   .groups li:not(:first-child) { color: var(--soft); }
   .groups strong { max-width: 60%; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .groups li .groupFormula { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .empty { position: absolute; inset: 0 auto auto 0; }
   .calculator { position: relative; }
   .display { height: 57px; }

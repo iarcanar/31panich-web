@@ -392,7 +392,7 @@ export default function CheckoutDisplayViewer() {
 
   const paymentTotal = view?.closed && view.paymentReady ? view.amountDue : null
   const working = view && !view.closed && (view.expression || view.current !== "0" || view.error)
-  const firstRow = view?.closed === false ? view.rowCount - view.rows.length + 1 : 1
+  const firstRow = view ? view.rowCount - view.rows.length + 1 : 1
   const total = view?.amountDue ?? view?.subtotal
   const [whole, fraction = ""] = view?.received?.split(".") ?? []
   const received = whole === undefined ? null : `${whole || "0"}.${fraction.padEnd(2, "0")}`
@@ -401,7 +401,7 @@ export default function CheckoutDisplayViewer() {
   const fullscreenNotice = fullMessage || (full ? wakeMessage : "")
 
   return (
-    <main ref={screen} className={styles.viewer} data-fullscreen={full}>
+    <main ref={screen} className={styles.viewer} data-fullscreen={full} data-closed={!!view?.closed}>
       <header className={styles.viewerHeader}>
         <div className={styles.viewerIdentity}>
           <Image src={brandMark} alt="ร้านสามสอง" width={32} height={32} unoptimized />
@@ -420,6 +420,12 @@ export default function CheckoutDisplayViewer() {
       {view && (
         <div className={styles.viewerGrid} data-large={large}>
           <section className={styles.billTotal} aria-labelledby="mirror-total">
+            {paymentTotal && <div className={styles.totalPayment}>
+              <div className={styles.totalCode}>
+                <Image src={paymentQr} alt="QR รับเงินร้านสามสอง" unoptimized loading="eager" />
+              </div>
+              <small>สแกนจ่าย · กรอกยอดบิลในแอปธนาคาร</small>
+            </div>}
             <h2 id="mirror-total">ยอดรวมบิลนี้</h2>
             <p style={moneyDigits(total)}><span>฿</span>{total}</p>
           </section>
@@ -436,33 +442,26 @@ export default function CheckoutDisplayViewer() {
               </div>
             </dl>
           </section>
-          <section className={styles.paymentQr} aria-labelledby="mirror-payment">
+          <section className={styles.paymentQr} aria-labelledby="mirror-items">
             <div className={styles.paymentHeading}>
-              <h2 id="mirror-payment">{paymentTotal ? "สแกนจ่าย" : view.closed ? "ปิดยอดแล้ว" : "รายการที่คิดเงิน"}</h2>
-              {paymentTotal && <p>กรอกยอดบิลในแอปธนาคาร</p>}
+              <h2 id="mirror-items">{view.closed ? "รายการในบิลนี้" : "รายการที่คิดเงิน"}</h2>
               {view.saving && <p role="status">กำลังปิดยอด</p>}
             </div>
-            {paymentTotal ? (
-              <div className={styles.paymentCode}>
-                <Image src={paymentQr} alt="QR รับเงินร้านสามสอง" unoptimized loading="eager" />
-              </div>
-            ) : !view.closed && (
-              <div className={styles.paymentItems}>
-                {working && <div className={styles.viewerWorking}>
-                  <span>{view.expression || "กำลังคิด"}</span><output data-error={view.error}>{view.current}</output>
-                </div>}
-                {view.rows.length > 0 && <ol className={styles.viewerRows} reversed start={firstRow + view.rows.length - 1}
-                  aria-label="รายการที่รวมแล้ว">
-                  {view.rows.map((row, index) => <li key={firstRow + index}>
-                    <span>รายการที่ {firstRow + index}</span>
-                    {view.rowFormulas?.[index] && <span className={styles.viewerFormula}>{view.rowFormulas[index]} =</span>}
-                    <strong>{row}</strong>
-                  </li>).reverse()}
-                </ol>}
-                {!working && view.rowCount === 0 && <p className={styles.viewerMore}>ยังไม่มีรายการ</p>}
-                {view.rowCount > view.rows.length && <p className={styles.viewerMore}>รวม {view.rowCount} รายการ</p>}
-              </div>
-            )}
+            <div className={styles.paymentItems} data-closed={!!view.closed}>
+              {working && <div className={styles.viewerWorking}>
+                <span>{view.expression || "กำลังคิด"}</span><output data-error={view.error}>{view.current}</output>
+              </div>}
+              {view.rows.length > 0 && <ol className={styles.viewerRows} reversed start={firstRow + view.rows.length - 1}
+                aria-label="รายการที่รวมแล้ว">
+                {view.rows.map((row, index) => <li key={firstRow + index}>
+                  <span>รายการที่ {firstRow + index}</span>
+                  {view.rowFormulas?.[index] && <span className={styles.viewerFormula}>{view.rowFormulas[index]} =</span>}
+                  <strong>{row}</strong>
+                </li>).reverse()}
+              </ol>}
+              {!working && !view.closed && view.rowCount === 0 && <p className={styles.viewerMore}>ยังไม่มีรายการ</p>}
+              {view.rowCount > view.rows.length && <p className={styles.viewerMore}>รวม {view.rowCount} รายการ</p>}
+            </div>
           </section>
         </div>
       )}
