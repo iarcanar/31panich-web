@@ -48,6 +48,13 @@ export function verifyBranchPhoto(kind: PhotoKind, id: string, value: unknown) {
   return { imageId, version }
 }
 
+// Signed source URL for copying a photo out of Cloudinary (export to the shop system).
+export function branchPhotoSourceUrl(imageId: string, version?: number) {
+  cloudPhotoConfig()
+  const format = imageId.startsWith(photoFolders.catalog + "/") ? "webp" : "jpg"
+  return cloudinary.url(imageId, { secure: true, type: "authenticated", resource_type: "image", format, version, sign_url: true })
+}
+
 export async function serveBranchPhoto(imageId: string, version?: number, thumbnail = false, format: "jpg" | "webp" = "jpg") {
   cloudPhotoConfig()
   const url = cloudinary.url(imageId, {
