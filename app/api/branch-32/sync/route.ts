@@ -56,7 +56,7 @@ function collectPhotos(value: unknown, found: Set<string>) {
 }
 
 function authorize(request: Request) {
-  const expected = process.env.BRANCH_32_SYNC_TOKEN
+  const expected = process.env.BRANCH_32_SYNC_TOKEN?.trim() // pasting a copied file often brings its newline along
   if (!expected || expected.length < 32) throw new ReceiptError(503, "ยังไม่ได้ตั้งค่าการซิงก์")
   const given = request.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1] ?? ""
   const a = createHash("sha256").update(given).digest()
