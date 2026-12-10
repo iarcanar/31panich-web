@@ -119,6 +119,10 @@
 .viewerWorking span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .viewerWorking output, .viewerRows strong { min-width: 0; text-align: end; font-weight: 750; overflow-wrap: anywhere; }
 .viewerWorking output[data-error=true] { color: #ffc49f; }
+.viewerRows li > span:first-child, .viewerRows strong { flex: none; }
+.viewerRows .viewerFormula {
+  min-width: 0; margin-inline-start: auto; color: #f4f1e9; text-align: end; overflow-wrap: anywhere;
+}
 @media (min-width: 520px) and (orientation: landscape) {
   .viewerGrid {
     grid-template-areas: "total cash" "qr cash";

@@ -14,7 +14,8 @@ type Working = {
   error: string | null
   roundedResult?: string
 }
-type CheckoutState = { working: Working; groups: readonly string[] }
+// formulas[i] is how groups[i] was calculated (e.g. "120 × 3"), or "" for a plain amount.
+type CheckoutState = { working: Working; groups: readonly string[]; formulas: readonly string[] }
 
 const Decimal = Big()
 Decimal.DP = 24
@@ -27,7 +28,7 @@ const maxTerms = 40
 const symbols = { "+": "+", "-": "−", "*": "×", "/": "÷" } as const
 
 const emptyWorking: Working = { entry: "0", terms: [], phase: "empty", expression: "", error: null }
-export const initialCheckout: CheckoutState = { working: emptyWorking, groups: [] }
+export const initialCheckout: CheckoutState = { working: emptyWorking, groups: [], formulas: [] }
 
 export function restoreCheckout(raw: string | null): CheckoutState {
   try {
@@ -43,7 +44,11 @@ export function restoreCheckout(raw: string | null): CheckoutState {
         (working.phase === "operator" && !working.terms.length)) return initialCheckout
     const roundedResult = typeof working.roundedResult === "string" && /^-?\d{1,17}\.\d{2}$/.test(working.roundedResult)
       ? working.roundedResult : undefined
-    return { working: { ...working, roundedResult }, groups }
+    // Drafts saved before formulas existed keep their amounts and show no formula.
+    const formulas = saved?.formulas
+    const restored = Array.isArray(formulas) && formulas.length === groups.length &&
+      formulas.every((formula) => typeof formula === "string") ? formulas : groups.map(() => "")
+    return { working: { ...working, roundedResult }, groups, formulas: restored }
   } catch {
     return initialCheckout
   }
@@ -57,6 +62,12 @@ export function groupDigits(value: string) {
 
 function expressionFor(terms: readonly Term[]) {
   return terms.map(({ value, next }) => groupDigits(value) + " " + symbols[next]).join(" ")
+}
+
+// The calculation behind an amount being added, without "=" ("" when it was typed as a plain number).
+function formulaFor(working: Working) {
+  if (working.phase === "result") return working.expression.replace(/ =$/, "")
+  return working.terms.length ? expressionFor(working.terms) + " " + groupDigits(working.entry) : ""
 }
 
 function decimal(value: string) {
@@ -175,7 +186,8 @@ function typeKey(working: Working, key: CheckoutKey): Working {
 export function reduceCheckout(state: CheckoutState, action: CheckoutAction): CheckoutState {
   if (action === "clear-all") return initialCheckout
   if (typeof action === "object") {
-    return { ...state, groups: state.groups.filter((_, index) => index !== action.removeGroup) }
+    const keep = (_: string, index: number) => index !== action.removeGroup
+    return { ...state, groups: state.groups.filter(keep), formulas: state.formulas.filter(keep) }
   }
   const { working } = state
   if (action !== "add-group") {
@@ -186,7 +198,7 @@ export function reduceCheckout(state: CheckoutState, action: CheckoutAction): Ch
   try {
     const amount = working.phase === "result" && working.roundedResult !== undefined
       ? working.roundedResult : evaluate(working.terms, working.entry, Cents).toFixed(2)
-    return { working: emptyWorking, groups: [...state.groups, amount] }
+    return { working: emptyWorking, groups: [...state.groups, amount], formulas: [...state.formulas, formulaFor(working)] }
   } catch (issue) {
     return { ...state, working: calculationError(working, issue) }
   }
@@ -209,7 +221,7 @@ export function closeoutAmounts(state: CheckoutState) {
   return next.working.error ? null : next.groups
 }
 
-export function checkoutDisplay({ working, groups }: CheckoutState) {
+export function checkoutDisplay({ working, groups, formulas }: CheckoutState) {
   const prefix = expressionFor(working.terms)
   return {
     result: groupDigits(working.entry),
@@ -217,6 +229,7 @@ export function checkoutDisplay({ working, groups }: CheckoutState) {
     canAdd: hasEntry(working) && !working.error,
     error: working.error,
     groups: groups.map(groupDigits),
+    formulas,
     total: groupDigits(checkoutTotal(groups)),
   }
 }

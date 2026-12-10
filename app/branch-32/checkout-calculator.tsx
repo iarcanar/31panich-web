@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { checkoutCloseoutApi, checkoutGroupLimit, isCheckoutAmounts, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
-import { mirrorRowLimit, type MirrorView } from "@/lib/branch-32-mirror-types"
+import { mirrorFormulaLimit, mirrorRowLimit, type MirrorView } from "@/lib/branch-32-mirror-types"
 import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import CheckoutHistory, { type CheckoutHistoryEntry } from "./checkout-history"
 import CheckoutMirrorHost from "./checkout-mirror-host"
@@ -167,7 +167,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
   const [closedDisplay, setClosedDisplay] = useState<Extract<MirrorView, { view: "checkout" }> | null>(null)
   const savingRef = useRef(false)
   const playButtonSound = useCheckoutButtonSound()
-  const { result, expression, canAdd, error, groups, total } = useMemo(() => checkoutDisplay(state), [state])
+  const { result, expression, canAdd, error, groups, formulas, total } = useMemo(() => checkoutDisplay(state), [state])
   const displayedGroups = mobile ? [...groups].reverse() : groups
   const amounts = useMemo(() => closeoutAmounts(state), [state])
   const snapshot = useMemo(() => amounts ? JSON.stringify(amounts) : "", [amounts])
@@ -190,10 +190,12 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     change: change && !change.short ? change.amount : null,
     shortfall: change?.short ? change.amount : null,
     rows: groups.slice(-mirrorRowLimit),
+    rowFormulas: formulas.slice(-mirrorRowLimit).map((formula) =>
+      formula.length > mirrorFormulaLimit ? "…" + formula.slice(1 - mirrorFormulaLimit) : formula),
     rowCount: groups.length,
     saving,
     error: !!error,
-  }, [open, showHistory, closedDisplay, expression, result, error, total, due, received, change?.amount, change?.short, groups, saving])
+  }, [open, showHistory, closedDisplay, expression, result, error, total, due, received, change?.amount, change?.short, groups, formulas, saving])
   const attempt = ledger.attempt
   const pending = attempt && !wasClosed(ledger, attempt.id) ? attempt : null
   const lockedDraft = !!attempt && !attempt.detached && attempt.snapshot === snapshot

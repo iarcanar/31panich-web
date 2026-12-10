@@ -4,6 +4,7 @@ export const mirrorSessionMs = 120_000
 export const mirrorHeartbeatMs = 1_000
 export const mirrorStaleMs = 3_000
 export const mirrorRowLimit = 12
+export const mirrorFormulaLimit = 80
 export const mirrorChannelLabel = "branch-32-display"
 export const mirrorFramesLabel = "branch-32-display-frames"
 
@@ -19,6 +20,8 @@ export type MirrorView = { view: "paused" } | {
   change: string | null
   shortfall: string | null
   rows: string[]
+  /** How each row was calculated (e.g. "120 × 3"), "" for a plain amount. Absent from older hosts. */
+  rowFormulas?: string[]
   rowCount: number
   saving: boolean
   error: boolean
@@ -53,7 +56,10 @@ export function readMirrorFrame(data: unknown): MirrorFrame | null {
         (view.closed !== undefined && typeof view.closed !== "boolean") ||
         !amount(view.change) || !amount(view.shortfall) || typeof view.saving !== "boolean" ||
         typeof view.error !== "boolean" || !Array.isArray(view.rows) || view.rows.length > mirrorRowLimit ||
-        !view.rows.every((row) => text(row, 80)) || !Number.isSafeInteger(view.rowCount) ||
+        !view.rows.every((row) => text(row, 80)) ||
+        (view.rowFormulas !== undefined && (!Array.isArray(view.rowFormulas) || view.rowFormulas.length !== view.rows.length ||
+          !view.rowFormulas.every((formula) => text(formula, mirrorFormulaLimit)))) ||
+        !Number.isSafeInteger(view.rowCount) ||
         view.rowCount < view.rows.length) return null
     return frame
   } catch {

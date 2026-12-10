@@ -454,7 +454,9 @@ export default function CheckoutDisplayViewer() {
                 {view.rows.length > 0 && <ol className={styles.viewerRows} reversed start={firstRow + view.rows.length - 1}
                   aria-label="รายการที่รวมแล้ว">
                   {view.rows.map((row, index) => <li key={firstRow + index}>
-                    <span>รายการที่ {firstRow + index}</span><strong>{row}</strong>
+                    <span>รายการที่ {firstRow + index}</span>
+                    {view.rowFormulas?.[index] && <span className={styles.viewerFormula}>{view.rowFormulas[index]} =</span>}
+                    <strong>{row}</strong>
                   </li>).reverse()}
                 </ol>}
                 {!working && view.rowCount === 0 && <p className={styles.viewerMore}>ยังไม่มีรายการ</p>}
