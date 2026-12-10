@@ -6,13 +6,19 @@ import { groupDigits } from "./checkout-math"
 import ConfirmDelete from "./confirm-delete"
 import styles from "./checkout-calculator.module.css"
 
-export type CheckoutHistoryEntry = CheckoutCloseout & { customerNumber: number }
+// formulas are kept on this device only, aligned with amounts.
+export type CheckoutHistoryEntry = CheckoutCloseout & { customerNumber: number; formulas?: string[] }
 
 const historyDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" })
 
-export default function CheckoutHistory({ history, onRemove }: {
+export default function CheckoutHistory({ history, onRemove, onEdit, editLocked, draftInUse }: {
   history: CheckoutHistoryEntry[]
   onRemove: (id?: string) => void
+  onEdit: (id: string) => void
+  /** A closeout is saving or waiting for a retry, so another bill cannot be opened. */
+  editLocked: boolean
+  /** The calculator holds an unclosed draft that editing would replace. */
+  draftInUse: boolean
 }) {
   const [selectedId, setSelectedId] = useState("")
   const selected = history.find((row) => row.id === selectedId)
@@ -94,13 +100,22 @@ export default function CheckoutHistory({ history, onRemove }: {
           {selected.amounts ? (
             <ol className={styles.historyAmounts} aria-label="ยอดแยกแต่ละรายการ" tabIndex={0}>
               {selected.amounts.map((amount, index) => (
-                <li key={index}><span>รายการที่ {index + 1}</span><strong>{groupDigits(amount)} บาท</strong></li>
+                <li key={index}>
+                  <span>รายการที่ {index + 1}{selected.formulas?.[index] && ` · ${selected.formulas[index]}`}</span>
+                  <strong>{groupDigits(amount)} บาท</strong>
+                </li>
               ))}
             </ol>
           ) : <p className={styles.historyLegacy}>ยอดนี้บันทึกไว้เป็นยอดรวม</p>}
           <div className={styles.historyTotal}>
             <span>รวม {selected.count} รายการ</span><strong>{groupDigits(selected.total)} บาท</strong>
           </div>
+          {selected.amounts && (editLocked
+            ? <p className={styles.historyEditNote}>มียอดที่กำลังปิดหรือปิดไม่สำเร็จ ปิดยอดนั้นให้เสร็จก่อนจึงแก้บิลได้</p>
+            : draftInUse
+              ? <ConfirmDelete className={styles.historyEdit} label="แก้บิล" confirmation="ยืนยัน แทนยอดที่คิดอยู่"
+                  onConfirm={() => onEdit(selected.id)} />
+              : <button type="button" className={styles.historyEdit} onClick={() => onEdit(selected.id)}>แก้บิล</button>)}
         </div>
       )}
     </>

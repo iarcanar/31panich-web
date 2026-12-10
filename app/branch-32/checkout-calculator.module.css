@@ -76,6 +76,12 @@
 .historyAmounts span { color: var(--soft); }
 .historyTotal { color: var(--accent); }
 .historyLegacy { padding: 8px 0; }
+.historyEdit {
+  width: 100%; min-height: 44px; margin-top: 10px; border: 1px solid var(--accent); border-radius: 8px;
+  color: var(--accent); font-weight: 700;
+}
+.historyEdit[data-confirming=true] { border-width: 2px; text-decoration: underline; }
+.history .historyEditNote { margin-top: 10px; font-size: 13px; }
 .dialog button { touch-action: manipulation; }
 .dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .close, .groups button { width: 44px; height: 44px; flex-shrink: 0; color: var(--soft); font: 24px/1 sans-serif; }
@@ -83,6 +89,7 @@
 .summary, .calculator { min-width: 0; padding: 6px 12px 10px; }
 .summary { position: relative; border-bottom: 1px solid var(--line); }
 .summary h3 { font-size: 14px; font-weight: 650; }
+.summary h3[data-editing=true] { color: var(--accent); }
 .reset { min-width: 84px; min-height: 44px; text-align: right; font-size: 13px; color: var(--soft); }
 .reset[data-confirming=true] { color: var(--ink); text-decoration: underline; }
 .summaryMetrics { display: flex; justify-content: space-between; align-items: end; gap: 8px; }

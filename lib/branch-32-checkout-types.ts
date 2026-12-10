@@ -12,4 +12,6 @@ export type CheckoutCloseout = {
   count: number
   total: string
   amounts?: string[]
+  /** Id of the closed bill this one was edited from; that bill stays stored for the record. */
+  replaces?: string
 }

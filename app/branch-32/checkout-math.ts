@@ -3,7 +3,10 @@ import Big from "big.js"
 type Operator = "+" | "-" | "*" | "/"
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
 export type CheckoutKey = Digit | Operator | "." | "=" | "%" | "sign" | "backspace" | "clear"
-type CheckoutAction = CheckoutKey | "add-group" | "clear-all" | { removeGroup: number }
+/** A closed bill pulled back for changes; closing the draft replaces it under the same bill number. */
+export type EditingBill = { id: string; number: number; total: string }
+type CheckoutAction = CheckoutKey | "add-group" | "clear-all" | { removeGroup: number } |
+  { loadBill: EditingBill & { amounts: readonly string[]; formulas?: readonly string[] } }
 
 type Term = { value: string; next: Operator }
 type Working = {
@@ -15,7 +18,12 @@ type Working = {
   roundedResult?: string
 }
 // formulas[i] is how groups[i] was calculated (e.g. "120 × 3"), or "" for a plain amount.
-type CheckoutState = { working: Working; groups: readonly string[]; formulas: readonly string[] }
+type CheckoutState = {
+  working: Working
+  groups: readonly string[]
+  formulas: readonly string[]
+  editingBill?: EditingBill
+}
 
 const Decimal = Big()
 Decimal.DP = 24
@@ -48,7 +56,11 @@ export function restoreCheckout(raw: string | null): CheckoutState {
     const formulas = saved?.formulas
     const restored = Array.isArray(formulas) && formulas.length === groups.length &&
       formulas.every((formula) => typeof formula === "string") ? formulas : groups.map(() => "")
-    return { working: { ...working, roundedResult }, groups, formulas: restored }
+    const bill = saved?.editingBill
+    const editingBill = bill && typeof bill.id === "string" && Number.isSafeInteger(bill.number) && bill.number > 0 &&
+      typeof bill.total === "string" && /^-?\d{1,17}\.\d{2}$/.test(bill.total)
+      ? { id: bill.id, number: bill.number, total: bill.total } : undefined
+    return { working: { ...working, roundedResult }, groups, formulas: restored, editingBill }
   } catch {
     return initialCheckout
   }
@@ -183,22 +195,40 @@ function typeKey(working: Working, key: CheckoutKey): Working {
   return { ...context, entry: next, phase: "entry", expression: "" }
 }
 
+// An edit emptied down to nothing is no longer that bill. Dropping the link keeps a new
+// customer's bill from silently replacing an old (possibly paid) one.
+function endEmptyEdit(state: CheckoutState): CheckoutState {
+  if (!state.editingBill || state.groups.length || state.working.phase !== "empty") return state
+  return { ...state, editingBill: undefined }
+}
+
 export function reduceCheckout(state: CheckoutState, action: CheckoutAction): CheckoutState {
   if (action === "clear-all") return initialCheckout
   if (typeof action === "object") {
-    const keep = (_: string, index: number) => index !== action.removeGroup
-    return { ...state, groups: state.groups.filter(keep), formulas: state.formulas.filter(keep) }
+    if ("loadBill" in action) {
+      const { amounts, formulas, ...editingBill } = action.loadBill
+      return {
+        working: emptyWorking, groups: amounts, editingBill,
+        formulas: formulas?.length === amounts.length ? formulas : amounts.map(() => ""),
+      }
+    }
+    const { removeGroup } = action
+    const keep = (_: string, index: number) => index !== removeGroup
+    return endEmptyEdit({ ...state, groups: state.groups.filter(keep), formulas: state.formulas.filter(keep) })
   }
   const { working } = state
   if (action !== "add-group") {
     const next = typeKey(working, action)
-    return next === working ? state : { ...state, working: next }
+    return next === working ? state : endEmptyEdit({ ...state, working: next })
   }
   if (!hasEntry(working) || working.error) return state
   try {
     const amount = working.phase === "result" && working.roundedResult !== undefined
       ? working.roundedResult : evaluate(working.terms, working.entry, Cents).toFixed(2)
-    return { working: emptyWorking, groups: [...state.groups, amount], formulas: [...state.formulas, formulaFor(working)] }
+    return {
+      ...state, working: emptyWorking,
+      groups: [...state.groups, amount], formulas: [...state.formulas, formulaFor(working)],
+    }
   } catch (issue) {
     return { ...state, working: calculationError(working, issue) }
   }
@@ -213,12 +243,21 @@ export function checkoutChange(total: string, received: string) {
   return { amount: groupDigits(difference.abs().toFixed(2)), short: difference.lt(0) }
 }
 
-export function closeoutAmounts(state: CheckoutState) {
+// The draft as it would be closed: the number still being typed counts as the last group.
+function closeoutState(state: CheckoutState) {
   const { working, groups } = state
   if (working.error || working.phase === "operator") return null
-  if (working.phase === "empty") return groups.length ? groups : null
+  if (working.phase === "empty") return groups.length ? state : null
   const next = reduceCheckout(state, "add-group")
-  return next.working.error ? null : next.groups
+  return next.working.error ? null : next
+}
+
+export function closeoutAmounts(state: CheckoutState) {
+  return closeoutState(state)?.groups ?? null
+}
+
+export function closeoutFormulas(state: CheckoutState) {
+  return closeoutState(state)?.formulas ?? null
 }
 
 export function checkoutDisplay({ working, groups, formulas }: CheckoutState) {

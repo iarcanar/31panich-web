@@ -45,8 +45,11 @@ export async function POST(request: Request) {
     if (!isCheckoutAmounts(amounts)) {
       throw new ReceiptError(400, "รายการปิดยอดไม่ถูกต้อง")
     }
+    const replaces = body.replaces === undefined ? undefined : receiptId(body.replaces)
+    if (replaces === id) throw new ReceiptError(400, "รหัสบิลไม่ถูกต้อง")
     const closeout: CheckoutCloseout = {
       id, closedAt: new Date().toISOString(), count: amounts.length, total: checkoutTotal(amounts), amounts,
+      ...(replaces ? { replaces } : {}),
     }
     const key = "branch-32:checkout:v1:" + user.id
     let saved: CheckoutCloseout | null
@@ -58,7 +61,7 @@ export async function POST(request: Request) {
       saved = local.get(localKey) ?? closeout
       local.set(localKey, saved)
     }
-    if (!saved || saved.count !== closeout.count || saved.total !== closeout.total ||
+    if (!saved || saved.count !== closeout.count || saved.total !== closeout.total || saved.replaces !== replaces ||
         saved.amounts?.some((amount, index) => amount !== amounts[index])) {
       throw new ReceiptError(409, "ข้อมูลปิดยอดไม่ตรงกับรายการที่บันทึก")
     }

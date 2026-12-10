@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef
 import { flushSync } from "react-dom"
 import { checkoutCloseoutApi, checkoutGroupLimit, isCheckoutAmounts, type CheckoutCloseout } from "@/lib/branch-32-checkout-types"
 import { mirrorFormulaLimit, mirrorRowLimit, type MirrorView } from "@/lib/branch-32-mirror-types"
-import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
+import { checkoutChange, checkoutDisplay, checkoutTotal, closeoutAmounts, closeoutFormulas, groupDigits, initialCheckout, reduceCheckout, restoreCheckout, type CheckoutKey } from "./checkout-math"
 import CheckoutHistory, { type CheckoutHistoryEntry } from "./checkout-history"
 import CheckoutMirrorHost from "./checkout-mirror-host"
 import { useCheckoutButtonSound } from "./checkout-sound"
@@ -40,7 +40,15 @@ function readCash(key: string): CashPayment {
   return emptyCash
 }
 
-type CloseoutAttempt = { id: string; snapshot: string; detached?: boolean }
+type CloseoutAttempt = {
+  id: string
+  snapshot: string
+  detached?: boolean
+  /** Formulas of the submitted amounts, kept for the history entry. */
+  formulas?: string[]
+  /** Id of the closed bill being edited: it leaves the history and its number carries over once this closes. */
+  replaces?: string
+}
 type CloseoutLedger = {
   attempt: CloseoutAttempt | null
   history: CheckoutHistoryEntry[]
@@ -55,6 +63,17 @@ function attemptAmounts(attempt: CloseoutAttempt | null) {
   } catch {
     return null
   }
+}
+
+// Keep the end of a long formula, starting at a whole number so "1,234" never shows as "…234".
+function clipFormula(formula: string) {
+  if (formula.length <= mirrorFormulaLimit) return formula
+  const tail = formula.slice(2 - mirrorFormulaLimit)
+  return "… " + tail.slice(tail.indexOf(" ") + 1)
+}
+
+function isFormulas(value: unknown, count: number): value is string[] {
+  return Array.isArray(value) && value.length === count && value.every((formula) => typeof formula === "string")
 }
 
 function mergeHistory(preferred: CheckoutHistoryEntry[], other: CheckoutHistoryEntry[], deletedIds: string[]) {
@@ -86,13 +105,17 @@ function readLedger(key: string): CloseoutLedger {
         Number.isSafeInteger(row.count) && typeof row.total === "string" && /^-?\d+\.\d{2}$/.test(row.total))
         .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
       const deletedIds = Array.isArray(stored.deletedIds) ? stored.deletedIds.filter((id) => typeof id === "string") : []
-      const entries = history.map((row, index) => ({
-        ...row,
-        customerNumber: Number.isSafeInteger(row.customerNumber) && row.customerNumber > 0
-          ? row.customerNumber : history.length - index,
-        amounts: isCheckoutAmounts(row.amounts) ? row.amounts : (row.id === stored.attempt?.id && amounts?.length === row.count &&
-          checkoutTotal(amounts) === row.total ? amounts : undefined),
-      }))
+      const entries = history.map((row, index) => {
+        const rowAmounts = isCheckoutAmounts(row.amounts) ? row.amounts : (row.id === stored.attempt?.id && amounts?.length === row.count &&
+          checkoutTotal(amounts) === row.total ? amounts : undefined)
+        return {
+          ...row,
+          customerNumber: Number.isSafeInteger(row.customerNumber) && row.customerNumber > 0
+            ? row.customerNumber : history.length - index,
+          amounts: rowAmounts,
+          formulas: rowAmounts && isFormulas(row.formulas, rowAmounts.length) ? row.formulas : undefined,
+        }
+      })
       return {
         attempt: amounts && typeof stored.attempt?.id === "string" ? stored.attempt : null,
         history: mergeHistory(entries, [], deletedIds),
@@ -190,8 +213,7 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     change: change && !change.short ? change.amount : null,
     shortfall: change?.short ? change.amount : null,
     rows: groups.slice(-mirrorRowLimit),
-    rowFormulas: formulas.slice(-mirrorRowLimit).map((formula) =>
-      formula.length > mirrorFormulaLimit ? "…" + formula.slice(1 - mirrorFormulaLimit) : formula),
+    rowFormulas: formulas.slice(-mirrorRowLimit).map(clipFormula),
     rowCount: groups.length,
     saving,
     error: !!error,
@@ -413,6 +435,26 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     if (persist) persistLedger(ledgerKey, updated)
   }
 
+  // Reopen a closed bill whose customer has not paid yet; closing it again replaces that bill.
+  function editBill(id: string) {
+    // Read what other tabs saved too: a bill another tab already replaced is gone from this list.
+    const latest = mergeLedger(ledgerRef.current, readLedger(ledgerKey))
+    const bill = latest.history.find((row) => row.id === id)
+    if (!bill?.amounts || pending || savingRef.current) {
+      if (!bill) updateLedger(latest)
+      return
+    }
+    if (attempt && !attempt.detached) updateLedger({ ...latest, attempt: null })
+    setClosedDisplay(null)
+    setCustomCashOpen(false)
+    updateCash(emptyCash)
+    dispatch({ loadBill: {
+      id: bill.id, number: bill.customerNumber, total: bill.total, amounts: bill.amounts, formulas: bill.formulas,
+    } })
+    setShowHistory(false)
+    focusCalculator()
+  }
+
   function removeHistory(id?: string) {
     const latest = mergeLedger(ledgerRef.current, readLedger(ledgerKey))
     const removed = id ? [id] : latest.history.map((row) => row.id)
@@ -431,23 +473,35 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
     setSaving(true)
     setSaveError("")
     try {
-      const attempt = pending ?? { id: crypto.randomUUID(), snapshot }
+      const editing = state.editingBill
+      const attempt: CloseoutAttempt = pending ?? {
+        id: crypto.randomUUID(), snapshot, formulas: closeoutFormulas(state)?.slice(),
+        ...(editing ? { replaces: editing.id } : {}),
+      }
+      // A retried attempt comes from browser storage, so check its shape before trusting it.
+      const replaces = typeof attempt.replaces === "string" ? attempt.replaces : undefined
       updateLedger({ ...ledgerRef.current, attempt })
       const response = await fetch(checkoutCloseoutApi, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: attempt.id, amounts: submitted }),
+        body: JSON.stringify({ id: attempt.id, amounts: submitted, replaces }),
         signal: AbortSignal.timeout(12_000),
       })
       const data = await response.json() as { closeout?: CheckoutCloseout; error?: string }
       if (!response.ok || !data.closeout) throw new Error(data.error || "บันทึกไม่สำเร็จ")
       const latest = mergeLedger(ledgerRef.current, readLedger(ledgerKey))
       const existing = latest.history.find((row) => row.id === data.closeout?.id)
-      const customerNumber = existing?.customerNumber ??
+      // An edited bill takes over the number of the bill it replaces, which leaves the history.
+      // Only while that bill is still listed: if another tab already replaced or removed it,
+      // reusing its number would give two bills the same number.
+      const replaced = replaces ? latest.history.find((row) => row.id === replaces) : undefined
+      const deletedIds = replaces ? [...latest.deletedIds, replaces] : latest.deletedIds
+      const customerNumber = existing?.customerNumber ?? replaced?.customerNumber ??
         (latest.deletedIds.includes(data.closeout.id) ? latest.lastBillNumber : latest.lastBillNumber + 1)
-      const closed = { ...data.closeout, customerNumber }
-      const history = mergeHistory([closed], latest.history, latest.deletedIds)
-      const updated = { ...latest, history, lastBillNumber: Math.max(latest.lastBillNumber, customerNumber) }
+      const formulas = isFormulas(attempt.formulas, submitted.length) ? attempt.formulas : undefined
+      const closed = { ...data.closeout, customerNumber, formulas }
+      const history = mergeHistory([closed], latest.history, deletedIds)
+      const updated = { ...latest, deletedIds, history, lastBillNumber: Math.max(latest.lastBillNumber, customerNumber) }
       const finished = latest.attempt?.id === closed.id
       const resetCurrent = finished && !latest.attempt?.detached && currentSnapshot.current === attempt.snapshot
       if (resetCurrent) {
@@ -525,12 +579,17 @@ export default function CheckoutCalculator({ open, onClose, storageKey }: {
           </div>
         </header>
         <section id="checkout-history" className={styles.history} aria-label="ประวัติปิดยอด" hidden={!showHistory}>
-          {showHistory && <CheckoutHistory history={ledger.history} onRemove={removeHistory} />}
+          {showHistory && <CheckoutHistory history={ledger.history} onRemove={removeHistory} onEdit={editBill}
+            editLocked={!!pending || saving} draftInUse={state.groups.length > 0 || state.working.phase !== "empty"} />}
         </section>
         {!showHistory && <div className={styles.body}>
           <section className={styles.summary} aria-label="รายการสะสม">
             <div className={styles.summaryHead}>
-              <h3>ยอดสะสม</h3>
+              <h3 data-editing={!!state.editingBill}>
+                {state.editingBill
+                  ? `แก้บิล ${state.editingBill.number} · ยอดเดิม ฿${groupDigits(state.editingBill.total)}`
+                  : "ยอดสะสม"}
+              </h3>
               <ConfirmDelete className={styles.reset} label="ล้างทั้งหมด" confirmation="ยืนยันล้าง" onConfirm={clearCheckout} />
             </div>
             <div className={styles.summaryMetrics}>
