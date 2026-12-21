@@ -123,7 +123,7 @@ export default function WarrantyPage() {
                 className="w-full h-auto rounded-xl"
               />
             </div>
-            <p className="text-amber-600 text-sm mt-4 text-center font-medium">* ควรลงทะเบียนทันทีหลังจากซื้อสินค้า หรือภายใน 14 วัน</p>
+            <p className="text-amber-600 text-sm mt-4 text-center font-medium">* แนะนำให้ลงทะเบียนทันทีหลังซื้อ โดยตรวจสอบกำหนดเวลาของแต่ละแบรนด์</p>
           </div>
 
           {/* General Policy */}
