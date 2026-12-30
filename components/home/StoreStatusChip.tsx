@@ -2,9 +2,13 @@
 
 import { useBusinessHours } from "@/hooks/useBusinessHours"
 import { HOURS_TEXT } from "@/lib/store-config"
+import { fmtShort } from "@/lib/date-utils"
 
 // "7.30 – 17.30 น." → "7.30 น." (opening time only)
 const OPEN_TIME_TEXT = `${HOURS_TEXT.split(" – ")[0]} น.`
+
+// ISO reopening date with Buddhist Era year (e.g. "4 ม.ค. 2570")
+const formatReopenDate = (iso: string) => `${fmtShort(iso)} ${Number(iso.slice(0, 4)) + 543}`
 
 const chipBase =
   "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold tracking-wide th-text select-none"
@@ -40,11 +44,11 @@ export default function StoreStatusChip() {
   // Say WHEN it reopens — "ร้านปิด · 7.30 – 17.30 น." read as "closed 7.30–17.30"
   const label =
     isHoliday && holiday
-      ? `หยุด · เปิด${holiday.reopenDayName}`
+      ? `หยุด · เปิด${holiday.reopenDayName}ที่ ${formatReopenDate(holiday.reopenDate)}`
       : beforeOpen
         ? `ร้านปิด · เปิดวันนี้ ${OPEN_TIME_TEXT}`
         : tomorrowHoliday
-          ? `ร้านปิด · เปิด${tomorrowHoliday.reopenDayName} ${OPEN_TIME_TEXT}`
+          ? `ร้านปิด · เปิด${tomorrowHoliday.reopenDayName}ที่ ${formatReopenDate(tomorrowHoliday.reopenDate)} ${OPEN_TIME_TEXT}`
           : `ร้านปิด · เปิดพรุ่งนี้ ${OPEN_TIME_TEXT}`
 
   return (
